@@ -1,0 +1,830 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Log Reader – Server Logs</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3E%3Crect%20width='64'%20height='64'%20rx='16'%20fill='%23111113'/%3E%3Cg%20fill='%23ffffff'%3E%3Crect%20x='11'%20y='18'%20width='20'%20height='5'%20rx='2.5'/%3E%3Crect%20x='11'%20y='30'%20width='13'%20height='5'%20rx='2.5'/%3E%3Crect%20x='11'%20y='42'%20width='17'%20height='5'%20rx='2.5'/%3E%3C/g%3E%3Ccircle%20cx='42'%20cy='33'%20r='9'%20fill='none'%20stroke='%238fb4ff'%20stroke-width='5'/%3E%3Cpath%20d='M49%2040l8%208'%20stroke='%238fb4ff'%20stroke-width='5'%20stroke-linecap='round'/%3E%3C/svg%3E">
+  <script>
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem('logreader-theme'); } catch (e) {}
+      if (!t) t = window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', t);
+    })();
+  </script>
+  <style>
+:root {
+  --page: #c9cac4; --app: #e3e3de; --app-2: #dadad4; --surface: #ffffff; --surface-2: #f6f6f3;
+  --text: #111113; --muted: #70727a; --border: #e7e7e2; --border-strong: #d5d5cf;
+  --ink: #0b0b0c; --ink-text: #ffffff;
+  --sky: #cfe0f8; --rose: #f8d8d1; --peach: #f7e6c0;
+  --req: #3566c9; --req-bg: #dce8fb; --res: #1f8a55; --res-bg: #d5efe1; --code: #f1f1ed; --logo-accent: #6f9bff;
+  --error: #b42318; --warn: #8a5a00;
+  --shadow: 0 30px 60px -24px rgba(30, 30, 20, .28), 0 2px 6px rgba(30, 30, 20, .06);
+  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
+  --sans: Inter, system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  color-scheme: light;
+}
+[data-theme="dark"] {
+  --page: #0c0d0e; --app: #141517; --app-2: #101113; --surface: #26282d; --surface-2: #2e3036;
+  --text: #f2f2f0; --muted: #9a9ca3; --border: #3d3f47; --border-strong: #52545d;
+  --ink: #f2f2f0; --ink-text: #111113;
+  --sky: #22364f; --rose: #4a2824; --peach: #45371a;
+  --req: #7aa7ff; --req-bg: #1f3558; --res: #52cc8e; --res-bg: #1a3d2e; --code: #1a1b1f; --logo-accent: #3566c9;
+  --error: #ff9188; --warn: #f2c65c;
+  --shadow: 0 30px 60px -24px rgba(0, 0, 0, .7), 0 2px 6px rgba(0, 0, 0, .3);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--text); font: 15px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+[hidden] { display: none !important; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* ----- App shell ----- */
+.app {
+  max-width: 1240px; margin: 28px auto; padding: 14px; min-height: calc(100vh - 56px);
+  background: linear-gradient(160deg, var(--app), var(--app-2)); border-radius: 28px; box-shadow: var(--shadow);
+}
+
+/* ----- Header ----- */
+.app-header {
+  display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 76px; padding: 0 18px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 2px 10px rgba(0, 0, 0, .06);
+  position: relative; overflow: hidden;
+}
+.app-header::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+  background: linear-gradient(90deg, var(--req), var(--res), var(--warn), var(--error)); opacity: .85; }
+.brand { display: flex; align-items: center; gap: 13px; min-width: 0; }
+.logo { flex: none; }
+.brand-name { font-size: 21px; font-weight: 750; letter-spacing: -.02em; line-height: 1.15; }
+.brand-tag { font-size: 12.5px; color: var(--muted); line-height: 1.3; }
+.header-actions { display: flex; align-items: center; gap: 12px; }
+.badge { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; font-weight: 600; padding: 7px 13px; border-radius: 999px;
+  color: var(--res); background: var(--res-bg); white-space: nowrap; }
+.seg { display: inline-flex; padding: 4px; gap: 2px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); }
+.seg-btn { display: inline-flex; align-items: center; gap: 6px; font: 600 13px var(--sans); padding: 7px 14px; border-radius: 999px; cursor: pointer;
+  color: var(--muted); background: transparent; border: 0; }
+.seg-btn:hover { color: var(--text); }
+[data-theme="light"] [data-theme-set="light"], [data-theme="dark"] [data-theme-set="dark"] { background: var(--ink); color: var(--ink-text); }
+
+/* ----- Content ----- */
+.content { padding: 26px 14px 30px; }
+.title-row { margin-bottom: 18px; }
+h1 { font-size: 26px; font-weight: 650; letter-spacing: -.02em; margin: 0; }
+.sub { margin: 2px 0 0; color: var(--muted); font-size: 14.5px; }
+
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; padding: 18px; }
+textarea {
+  display: block; width: 100%; height: 40vh; min-height: 150px; resize: vertical; padding: 16px;
+  font: 13px/1.6 var(--mono); color: var(--text); background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 14px; transition: height .2s;
+}
+textarea.compact { height: 150px; }
+textarea:focus { outline: none; border-color: var(--ink); }
+textarea::placeholder { color: var(--muted); }
+.actions { display: flex; justify-content: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+
+.btn {
+  font: 500 14px var(--sans); padding: 9px 20px; border-radius: 999px; cursor: pointer;
+  color: var(--text); background: var(--surface); border: 1px solid var(--border-strong);
+}
+.btn:hover { border-color: var(--ink); }
+.btn.primary { background: var(--ink); border-color: var(--ink); color: var(--ink-text); font-weight: 600; }
+.btn.primary:hover { opacity: .85; }
+.btn.on { background: var(--ink); border-color: var(--ink); color: var(--ink-text); font-weight: 600; }
+
+/* ----- Results ----- */
+#resultView { margin-top: 26px; }
+.summary { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+.chip {
+  --c: var(--muted); display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px;
+  font: 500 13px var(--sans); background: var(--surface); border: 1px solid var(--border);
+}
+.chip::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+.chip.err { --c: var(--error); background: var(--rose); border-color: transparent; color: var(--error); }
+.chip.warn { --c: var(--warn); background: var(--peach); border-color: transparent; color: var(--warn); }
+.filters { display: flex; gap: 8px; margin-bottom: 18px; flex-wrap: wrap; }
+
+.entry {
+  --bar: var(--sky); background: var(--surface); border: 1px solid var(--border); border-left: 6px solid var(--bar);
+  border-radius: 16px; padding: 15px 20px 18px; margin-bottom: 14px; box-shadow: 0 2px 8px rgba(0, 0, 0, .08);
+}
+.entry.request { --bar: var(--req); background: color-mix(in srgb, var(--req) 7%, var(--surface)); }
+.entry.response { --bar: var(--res); background: color-mix(in srgb, var(--res) 7%, var(--surface)); }
+.entry.error { --bar: var(--error); background: var(--rose); border-color: transparent; }
+.entry.warn { --bar: var(--warn); background: var(--peach); border-color: transparent; }
+.head { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font: 12.5px var(--mono); color: var(--muted); }
+.entry.error .head, .entry.warn .head { color: color-mix(in srgb, var(--text) 62%, transparent); }
+.level, .kind {
+  font-family: var(--sans); font-weight: 700; font-size: 11.5px; letter-spacing: .05em; padding: 3px 11px; border-radius: 999px;
+  color: var(--text); background: color-mix(in srgb, var(--surface) 75%, transparent); border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+.entry.error .level { color: var(--error); } .entry.warn .level { color: var(--warn); }
+.kind.request { color: var(--req); background: var(--req-bg); border-color: transparent; }
+.kind.response { color: var(--res); background: var(--res-bg); border-color: transparent; }
+.kind.failed { color: var(--error); background: var(--rose); border-color: transparent; }
+.note { font-family: var(--sans); font-size: 12px; font-style: italic; }
+.api { color: var(--text); font-weight: 600; }
+
+.label { margin-top: 14px; font-size: 11.5px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; }
+.label.dot::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; background: var(--c, var(--muted)); }
+.title { margin: 6px 0 0; font-size: 16px; font-weight: 650; word-break: break-word; white-space: pre-wrap; }
+.entry.error .title { color: var(--error); }
+
+/* the original log line, exactly as pasted */
+pre.orig { max-height: 108px; font-size: 12.5px; background: var(--code); border: 1px dashed var(--border-strong); color: var(--muted); }
+.arranged { margin-top: 4px; padding-top: 2px; border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent); }
+
+table { border-collapse: collapse; margin-top: 12px; font-size: 13.5px; width: 100%; }
+td { padding: 5px 0; vertical-align: top; border-top: 1px solid color-mix(in srgb, var(--text) 9%, transparent); }
+tr:first-child td { border-top: 0; }
+td:first-child { color: var(--muted); width: 160px; padding-right: 12px; }
+td:last-child { font-family: var(--mono); font-size: 13px; word-break: break-all; }
+td.bad { color: var(--error); font-weight: 600; }
+
+pre {
+  margin: 6px 0 0; padding: 12px 14px; font: 13px/1.55 var(--mono); overflow: auto; max-height: 420px;
+  background: color-mix(in srgb, var(--surface) 70%, transparent); border: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  border-radius: 12px; white-space: pre-wrap; word-break: break-word;
+}
+.data-request, .data-response {
+  color: var(--text); border: 1px solid var(--border-strong); border-left: 4px solid var(--c);
+  background: color-mix(in srgb, var(--c) 7%, var(--code));
+}
+.data-request { --c: var(--req); }
+.data-response { --c: var(--res); }
+.data-error { --c: var(--error); background: var(--surface); color: var(--error); font-weight: 600; border: 1px solid var(--error); }
+.label.request { --c: var(--req); color: var(--req); } .label.response { --c: var(--res); color: var(--res); } .label.error { --c: var(--error); color: var(--error); }
+.data-plain { --c: var(--muted); background: var(--code); border: 1px solid var(--border-strong); }
+.label.plain { --c: var(--muted); }
+.alert { margin-top: 12px; padding: 8px 12px; border-radius: 10px; font-size: 13px; font-weight: 600; color: var(--warn); background: var(--surface); border: 1px solid var(--warn); }
+.cause { margin-top: 12px; }
+details { margin-top: 12px; }
+summary { cursor: pointer; color: var(--muted); font-size: 13px; font-weight: 500; }
+summary:hover { color: var(--text); }
+.more { text-align: center; margin-top: 16px; }
+
+@media (max-width: 900px) { .badge { display: none; } }
+@media (max-width: 700px) {
+  .app { margin: 0; border-radius: 0; padding: 10px; min-height: 100vh; }
+  .badge, .brand-tag, .seg-btn span { display: none; }
+  td:first-child { width: 110px; }
+  .content { padding: 20px 4px; }
+}
+
+.api-filters { margin-top: -6px; }
+.api-filters .btn { font-size: 13px; padding: 7px 14px; }
+.cnt { opacity: .6; margin-left: 4px; font-size: 12px; }
+
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="app-header">
+      <div class="brand">
+        <svg class="logo" width="42" height="42" viewBox="0 0 64 64" aria-hidden="true">
+          <rect width="64" height="64" rx="18" fill="var(--ink)"/>
+          <g fill="var(--ink-text)"><rect x="11" y="18" width="20" height="5" rx="2.5"/><rect x="11" y="30" width="13" height="5" rx="2.5"/><rect x="11" y="42" width="17" height="5" rx="2.5"/></g>
+          <circle cx="42" cy="33" r="9" fill="none" stroke="var(--logo-accent)" stroke-width="5"/><path d="M49 40l8 8" stroke="var(--logo-accent)" stroke-width="5" stroke-linecap="round"/>
+        </svg>
+        <div class="brand-text">
+          <div class="brand-name">Log Reader</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="seg" role="group" aria-label="Colour mode">
+          <button class="seg-btn" data-theme-set="light" title="Light mode">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>Light</span>
+          </button>
+          <button class="seg-btn" data-theme-set="dark" title="Dark mode">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg><span>Dark</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="content">
+      <div class="title-row">
+        <h1>Paste your logs</h1>
+        <p class="sub">Paste raw server logs, then arrange them into readable blocks.</p>
+      </div>
+
+      <section class="panel">
+        <textarea id="logInput" spellcheck="false" placeholder="Paste your logs here..."></textarea>
+        <div class="actions">
+          <button class="btn primary" id="arrangeBtn" title="Shortcut: press Ctrl + Enter inside the box">Arrange logs</button>
+          <button class="btn" id="clearBtn">Clear</button>
+        </div>
+      </section>
+
+      <section id="resultView" hidden>
+        <div class="summary" id="summary"></div>
+        <div class="filters">
+          <button class="btn on" data-filter="all">All entries</button>
+          <button class="btn" data-filter="problems">Errors and warnings only</button>
+        </div>
+        <div class="filters api-filters" id="apiFilters" hidden></div>
+        <div id="logList"></div>
+        <div class="more"><button class="btn" id="moreBtn" hidden>Show more</button></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ===== Log parser ===== -->
+  <script>
+/* Log parser: turns raw pasted text into structured entries, issues and stats.
+   Works in the browser (window.LogParser) and in Node (module.exports) for testing. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.LogParser = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  const LV = 'TRACE|DEBUG|INFO|WARN|WARNING|ERROR|FATAL|SEVERE';
+  // [2026-12-18 10:25:49,036]  INFO - message
+  const START_A = new RegExp('^\\[(\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?)\\]\\s+(' + LV + ')\\b\\s*-?\\s*(.*)$');
+  // 2026-12-18 10:25:49,036 INFO message   (no brackets)
+  const START_B = new RegExp('^(\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?)\\s+\\[?(' + LV + ')\\]?\\s*[-:]?\\s*(.*)$');
+  const FRAME = /^\s*(at\s+\S|\.\.\.\s*\d+\s+(more|common))/;
+  const CAUSED = /^\s*Caused by:\s*(.*)$/;
+
+  // Plain-language hints for common problems. Worded as "likely", never as certain.
+  const HINTS = [
+    [/ACTIVE access token is not found|Invalid Access Token|access token is invalid/i,
+      'The OAuth access token is expired, revoked or does not exist. Generate a new token and check the Authorization header of the caller.'],
+    [/Invalid JWT token/i,
+      'The JWT is malformed or truncated (check it was copied completely) or was signed by a key the gateway does not trust.'],
+    [/API authentication failure due to Invalid Credentials/i,
+      'The gateway rejected the call: missing, expired or invalid token / API key. Look at the preceding token or JWT error.'],
+    [/Cannot call method .* of undefined|Cannot read propert/i,
+      'A script used a value that was undefined, usually a missing header, cookie, parameter or session. Check what the client actually sent to this endpoint.'],
+    [/Internal technical system error/i,
+      'The backend returned a generic failure. Take the Correlation ID and trace it in the backend / MI logs to see the real error.'],
+    [/Connection refused|ConnectException|UnknownHost|No route to host/i,
+      'The target service cannot be reached. Check the host, port, DNS, service status and network policy.'],
+    [/timed? ?out|SocketTimeout|Read timed out/i,
+      'The backend did not answer in time. Check backend health and the endpoint timeout configuration.'],
+    [/NullPointerException/i, 'A null value was used in code. The first "at" frame in the stack trace shows where.'],
+    [/OutOfMemoryError/i, 'The JVM ran out of memory. Check heap size and memory leaks.'],
+    [/SSLHandshake|PKIX|certificate/i, 'TLS / certificate problem. Check that the certificate is trusted in the truststore and has not expired.'],
+    [/401|Unauthorized/i, 'Authentication failed (HTTP 401). Check the credentials or token.'],
+    [/403|Forbidden/i, 'Access denied (HTTP 403). Check the scopes, roles or subscription of the caller.'],
+    [/404|Not Found/i, 'Resource not found (HTTP 404). Check the URL / resource path and API version.'],
+    [/500|Internal Server Error/i, 'The server failed while handling the request (HTTP 500). See the nearest ERROR entry.']
+  ];
+
+  function normLevel(l) {
+    l = l.toUpperCase();
+    if (l === 'WARNING') return 'WARN';
+    if (l === 'SEVERE') return 'ERROR';
+    return l;
+  }
+
+  function splitTs(ts) {
+    const m = /^(\d{4}-\d{2}-\d{2})[ T](.*)$/.exec(ts || '');
+    return m ? [m[1], m[2].replace(',', '.')] : ['', ts || ''];
+  }
+
+  function toEpoch(ts) {
+    const m = /(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:[.,](\d+))?/.exec(ts || '');
+    if (!m) return null;
+    return new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], +m[6], m[7] ? +m[7].padEnd(3, '0').slice(0, 3) : 0).getTime();
+  }
+
+  // Parses a balanced {...} or [...] that starts exactly at text[start] (string-aware).
+  // JSON.parse that keeps very long integers exact: JS would round them (…410986 -> …410000).
+  // They are kept as text behind a hidden marker; the page strips the marker when it shows them.
+  function safeParse(txt) {
+    return JSON.parse(txt.replace(/("(?:[^"\\]|\\.)*")|(-?\d{16,})(?![\d.eE])/g, function (m, str, num) { return str ? str : '"\u0001' + num + '"'; }));
+  }
+  function balancedAt(text, start) {
+    const open = text[start], close = open === '{' ? '}' : ']';
+    let depth = 0, inStr = false, esc = false;
+    for (let i = start; i < text.length; i++) {
+      const c = text[i];
+      if (inStr) {
+        if (esc) esc = false;
+        else if (c === '\\') esc = true;
+        else if (c === '"') inStr = false;
+        continue;
+      }
+      if (c === '"') { inStr = true; continue; }
+      if (c === open) depth++;
+      else if (c === close) {
+        depth--;
+        if (depth === 0) {
+          const chunk = text.slice(start, i + 1);
+          try { return { end: i + 1, value: safeParse(chunk) }; } catch (e) { /* try the repair below */ }
+          try { return { end: i + 1, value: safeParse(chunk.replace(/("\s*:\s*)(?=[,}])/g, '$1null')) }; } catch (e) { return null; }
+        }
+      }
+    }
+    return null;
+  }
+
+  // Finds the first {...} JSON object (after "= " if there is one) and parses it.
+  // If the JSON is broken because ERROR_PAYLOAD holds unescaped quotes, it repairs that case.
+  function extractJson(text) {
+    let start = text.search(/=\s*\{/);
+    start = start < 0 ? text.indexOf('{') : text.indexOf('{', start);
+    if (start < 0) return null;
+    const b = balancedAt(text, start);
+    if (b) return b.value;
+    const tail = text.slice(start);
+    const m = /"ERROR_PAYLOAD"\s*:\s*"/.exec(tail);
+    if (!m) return null;
+    const innerStart = m.index + m[0].length, endIdx = tail.lastIndexOf('"}');
+    if (endIdx < innerStart) return null;
+    const fixed = tail.slice(0, innerStart) + tail.slice(innerStart, endIdx).replace(/\\?"/g, '\\"') + '"}';
+    try { return safeParse(fixed); } catch (e) { return null; }
+  }
+
+  function trimKeys(o) {
+    const r = {};
+    Object.keys(o).forEach(k => { r[k.trim()] = o[k]; });
+    return r;
+  }
+
+  // "KEY = value, KEY2 = {json}, KEY3 = text"  (or "Key: value" style with a fixed key list)
+  const KEY = '[A-Za-z_][\\w\\-.]*(?: [A-Za-z_][\\w\\-.]*){0,3}';
+  const COLON_KEYS = '(?:To|WSAction|SOAPAction|MessageID|correlation_id|Direction|Payload)';
+  function parseKV(s, keyPat, sepPat) {
+    const find = new RegExp('(?:^|, )(' + keyPat + ')' + sepPat);
+    const first = find.exec(s);
+    if (!first) return null;
+    const sticky = new RegExp('(?:^|, )(' + keyPat + ')' + sepPat, 'y');
+    const next = new RegExp(', (?:' + keyPat + ')' + sepPat, 'g');
+    const pairs = [];
+    let pos = first.index;
+    while (pos < s.length) {
+      sticky.lastIndex = pos;
+      const m = sticky.exec(s);
+      if (!m) { const tail = s.slice(pos).replace(/^,\s*/, '').trim(); if (tail) pairs.push(['', tail]); break; }
+      const vstart = sticky.lastIndex;
+      let val, vend;
+      if (s[vstart] === '{' || s[vstart] === '[') {
+        const b = balancedAt(s, vstart);
+        if (b) { val = b.value; vend = b.end; }
+      }
+      if (val === undefined) {
+        next.lastIndex = vstart;
+        const n = next.exec(s);
+        vend = n ? n.index : s.length;
+        val = s.slice(vstart, vend).replace(/\s+$/, '');
+      }
+      pairs.push([m[1], val]);
+      pos = vend;
+    }
+    return { lead: s.slice(0, first.index).trim(), pairs };
+  }
+
+  // Splits "Component {api:Name:ver} rest of the message" into its parts.
+  function splitPrefix(msg) {
+    let comp = '', rest = msg, m;
+    if ((m = /^\{([\w.$]+)\}\s*-?\s*/.exec(rest))) { comp = m[1].split('.').pop(); rest = rest.slice(m[0].length); }
+    else if ((m = /^([A-Za-z_][\w.$:-]*)(?:\s+|$)/.exec(rest))) { comp = m[1]; rest = rest.slice(m[0].length); }
+    if ((m = /^\{api:[^}]*\}\s*/.exec(rest))) rest = rest.slice(m[0].length);
+    return { component: comp, rest };
+  }
+
+  function str(v) { return v === undefined || v === null ? '' : String(v); }
+
+  function enrich(r, id) {
+    const e = { id, ts: r.ts, level: r.level, message: r.message, body: r.body };
+    while (e.body.length && !e.body[e.body.length - 1].trim()) e.body.pop();
+    e.raw = [r.head].concat(e.body).join('\n');
+    const sp = splitTs(r.ts);
+    e.date = sp[0]; e.time = sp[1]; e.epoch = toEpoch(r.ts);
+
+    const pre = r.ts ? splitPrefix(r.message) : { component: '', rest: r.message };
+    e.component = pre.component;
+    e.text = pre.rest;                                  // message without component / api tag
+    e.fullText = [pre.rest].concat(e.body).join('\n').replace(/\s+$/, '');
+    const api = /\{api:([^:}]+)(?::([^}]+))?\}/.exec(r.message);
+    e.api = api ? api[1] : '';
+    e.apiVersion = api && api[2] ? api[2] : '';
+
+    e.frames = e.body.filter(l => FRAME.test(l));
+    e.causes = [];
+    e.body.forEach(l => { const m = CAUSED.exec(l); if (m) e.causes.push(m[1].trim()); });
+
+    // Structured JSON payload (WSO2 LogMediator style)
+    const data = (e.raw.indexOf('{') >= 0) ? extractJson(e.raw) : null;
+    e.json = data;
+    const d = data && typeof data === 'object' && !Array.isArray(data) ? trimKeys(data) : null;
+    e.fields = { corr: '', tran: '', msisdn: '', apiName: '', iface: '', stage: '', channel: '', status: '', logType: '', timeTaken: '', serverIp: '', resource: '', email: '' };
+    if (d) {
+      e.fields = {
+        corr: str(d.CORRELATION_ID), tran: str(d.TRAN_ID), msisdn: str(d.MSISDN),
+        apiName: str(d.API_NAME), iface: str(d.INTERFACE), stage: str(d.STAGE),
+        channel: str(d.CHANNEL), status: str(d.STATUS), logType: str(d.LOG_TYPE),
+        timeTaken: str(d.TIME_TAKEN), serverIp: str(d.SERVER_IP), resource: str(d.RESOURCE_URL),
+        email: str(d.EMAIL),
+        request: d.REQUEST_PAYLOAD, response: d.RESPONSE_PAYLOAD
+      };
+      if (!e.api && e.fields.apiName) e.api = e.fields.apiName;
+    }
+    // WSO2 "RESPONSE_HTTP_STATUS = 202, RESPONSE_CONTENT_TYPE = ..., RESPONSE_BODY = {...}, AKSA_... = ..." line
+    e.http = null;
+    const hs = /RESPONSE_HTTP_STATUS\s*=\s*(\d{3})/.exec(r.message);
+    if (hs) {
+      const ct = /RESPONSE_CONTENT_TYPE\s*=\s*([^,]+)/.exec(r.message);
+      const as = /AKSA_SUCCESS\s*=\s*([^,\s]+)/.exec(r.message);
+      const ac = /AKSA_CODE\s*=\s*([^,\s]+)/.exec(r.message);
+      const am = /AKSA_MESSAGE\s*=\s*(.+)$/.exec(r.message);
+      e.http = {
+        status: +hs[1], type: ct ? ct[1].trim() : '', body: d || null,
+        aksaSuccess: as ? as[1] : '', aksaCode: ac ? ac[1] : '', aksaMessage: am ? am[1].trim() : ''
+      };
+      if (d) {
+        e.fields.response = d;
+        const inner = d.DATA && typeof d.DATA === 'object' ? d.DATA : {};
+        if (!e.fields.msisdn && inner.MSISDN) e.fields.msisdn = str(inner.MSISDN);
+        e.processingId = str(inner.PROCESSING_ID);
+      }
+    }
+
+    // Error log: ERROR_LOGGING = {"LOG_LEVEL":"ERROR", ... "ERROR_PAYLOAD": "..."}
+    e.errorText = '';
+    e.emptyPayload = !!(d && ('RESPONSE_PAYLOAD' in d) && (d.RESPONSE_PAYLOAD === null || d.RESPONSE_PAYLOAD === ''));
+    e.errorObj = null;
+    if (d && d.ERROR_PAYLOAD !== undefined) {
+      let ep = d.ERROR_PAYLOAD;
+      if (typeof ep === 'string' && /^\s*[\[{]/.test(ep)) { try { ep = safeParse(ep); } catch (x) { /* keep as text */ } }
+      if (ep && typeof ep === 'object') { e.errorObj = ep; e.errorText = JSON.stringify(ep, null, 2); }
+      else e.errorText = str(ep);
+    }
+    e.levelNote = '';
+    if (d) {
+      const pl = str(d.LOG_LEVEL).toUpperCase(), pt = str(d.LOG_TYPE).toUpperCase();
+      if (pl === 'ERROR' || pl === 'FATAL' || /ERROR/.test(pt)) {
+        if (e.level !== 'ERROR' && e.level !== 'FATAL') { e.levelNote = 'logged as ' + e.level; e.level = 'ERROR'; }
+      } else if (pl === 'WARN' || pl === 'WARNING') {
+        if (e.level !== 'WARN') { e.levelNote = 'logged as ' + e.level; e.level = 'WARN'; }
+      }
+    }
+
+    // What kind of entry is this? (request / response / error / other)
+    e.kind = '';
+    if (d && /ERROR/i.test(str(d.LOG_TYPE) + str(d.LOG_LEVEL))) e.kind = 'error';
+    else if (d && /REQUEST/i.test(str(d.LOG_TYPE))) e.kind = 'request';
+    else if (d && /RESPONSE/i.test(str(d.LOG_TYPE))) e.kind = 'response';
+    else if (e.http) e.kind = 'response';
+    else if (/REQUEST_LOGGING|REQUEST_PAYLOAD/.test(r.message)) e.kind = 'request';
+    e.targetUrl = d ? str(d.TARGET_URL) : '';
+
+    e.corr = e.fields.corr || (/correlation[_-]?id"?\s*[:=]\s*"?([\w-]{8,})/i.exec(e.raw) || [])[1] || '';
+    e.timeMs = e.fields.timeTaken ? parseFloat(e.fields.timeTaken) : NaN;
+
+    // Response code / description
+    const resp = e.fields.response;
+    e.code = ''; e.desc = '';
+    if (resp && typeof resp === 'object') {
+      const inner = resp.DATA && typeof resp.DATA === 'object' ? resp.DATA : {};
+      e.code = str(resp.code !== undefined ? resp.code : (resp.CODE !== undefined ? resp.CODE : (resp.responseCode !== undefined ? resp.responseCode : inner.CODE)));
+      e.desc = str(resp.desc || resp.description || resp.message || resp.MESSAGE || inner.MESSAGE);
+    }
+
+    e.failed = e.fields.status.toUpperCase() === 'FAILED' ||
+      !!(e.http && (e.http.status >= 400 || (e.http.body && e.http.body.SUCCESS === false)));
+    e.mismatch = !!(e.failed && resp && typeof resp === 'object' && (resp.SUCCESS === true || resp.success === true));
+
+    // ---- Key = value entries (LogMediator "A = x, B = y, C = {json}") and "To: ..., Payload: {...}" entries
+    e.kv = null; e.kvMap = {}; e.kvTitle = '';
+    const isEvent = !!(e.fields.iface || e.fields.logType || e.http);
+    if (r.ts && !isEvent && !e.frames.length) {
+      let kv = null;
+      if (/^To: /.test(e.text)) kv = parseKV(e.fullText, COLON_KEYS, ':(?: |$)');
+      else kv = parseKV(e.fullText, KEY, ' =(?: |$)');
+      if (kv && kv.pairs.length && kv.lead.length <= 300) {
+        e.kv = kv;
+        kv.pairs.forEach(p => { if (p[0]) e.kvMap[p[0].toLowerCase()] = p[1]; });
+      }
+    }
+    if (e.kv) {
+      const M = e.kvMap, v = (k) => (typeof M[k] === 'string' ? M[k].trim() : (M[k] !== undefined ? M[k] : ''));
+      if (!e.corr) e.corr = str(v('correlation_id') || v('correlationid'));
+      if (!e.api && v('api_name')) e.api = str(v('api_name'));
+      const iface = str(v('interface')), dir = str(v('direction')).toLowerCase();
+      const keys = Object.keys(M).join(' ');
+      if (/incom+ing|request/i.test(iface) || dir === 'request' || /request_(payload|body)|log_request/i.test(keys)) e.kind = 'request';
+      if (/outgoing|response/i.test(iface) || dir === 'response' || /response_(payload|body)|log_response/i.test(keys)) e.kind = 'response';
+      const sc = parseInt(str(v('status_code')), 10);
+      if (!isNaN(sc) && sc >= 400) e.failed = true;
+      const ec = str(v('error_code')).trim();
+      e.kvCode = ec; e.kvStatusCode = isNaN(sc) ? '' : String(sc);
+      if (ec && e.level !== 'ERROR' && e.level !== 'FATAL' && e.level !== 'WARN') { e.levelNote = 'logged as ' + e.level; e.level = 'ERROR'; }
+      if ('throttle out message' in M && e.level === 'INFO') { e.levelNote = 'logged as INFO'; e.level = 'WARN'; }
+      // short title
+      if (ec && (M.error_message || M.status)) e.kvTitle = 'Error ' + ec + (M.error_message ? ': ' + str(M.error_message).trim() : '');
+      else if ('status' in M) e.kvTitle = str(M.status).trim();
+      else if ('endpointvalue' in M || 'endpoint_value' in M) e.kvTitle = 'Backend endpoint';
+      else if (iface) e.kvTitle = (e.kind ? e.kind[0].toUpperCase() + e.kind.slice(1) + ': ' : '') + iface;
+      else if (kv_lead(e)) e.kvTitle = kv_lead(e);
+      else e.kvTitle = e.kv.pairs[0][0].replace(/_/g, ' ');
+      if (e.kvTitle.length > 140) e.kvTitle = e.kvTitle.slice(0, 140) + '…';
+    }
+    function kv_lead(x) { return x.kv && x.kv.lead ? x.kv.lead.replace(/\s+/g, ' ').slice(0, 140) : ''; }
+
+    const isErr = e.level === 'ERROR' || e.level === 'FATAL';
+    e.rootCause = '';
+    e.hasException = e.frames.length > 0;
+    if (e.causes.length) e.rootCause = e.causes[e.causes.length - 1];
+    else if (e.frames.length) {
+      e.rootCause = e.body.find(l => /(Exception|Error|Throwable)\b/.test(l) && !FRAME.test(l)) ||
+        e.body.find(l => l.trim() && !FRAME.test(l)) || e.message;
+      e.rootCause = e.rootCause.trim();
+    }
+
+    // One-line summary for the collapsed row
+    if (d && (e.fields.iface || e.fields.logType)) {
+      const kind = /RESPONSE/i.test(e.fields.logType) ? 'Response' : (/REQUEST/i.test(e.fields.logType) ? 'Request' : 'Event');
+      const parts = [kind + ': ' + (e.fields.iface || e.fields.logType)];
+      if (e.fields.status) parts.push(e.fields.status);
+      if (e.code || e.desc) parts.push([e.code, e.desc].filter(Boolean).join(' – '));
+      if (e.fields.msisdn) parts.push('MSISDN ' + e.fields.msisdn);
+      e.summary = parts.join('  ·  ');
+    } else {
+      e.summary = r.message.length > 400 ? r.message.slice(0, 400) + '…' : r.message;
+      if (!e.summary && e.body.length) e.summary = e.body[0].trim();
+    }
+
+    e.isProblem = isErr || e.level === 'WARN' || e.failed || e.hasException;
+    e.hint = '';
+    if (e.isProblem) {
+      const hay = e.rootCause + ' ' + e.message + ' ' + e.desc + ' ' + e.errorText;
+      for (const h of HINTS) if (h[0].test(hay)) { e.hint = h[1]; break; }
+    }
+    return e;
+  }
+
+  function norm(s) {
+    return s.replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '<id>')
+      .replace(/\d{5,}/g, '<n>').replace(/\s+/g, ' ').trim();
+  }
+
+  function buildIssues(entries) {
+    const map = new Map();
+    entries.forEach(e => {
+      if (!e.isProblem) return;
+      let title, level, kind;
+      if (e.mismatch) {
+        kind = 'suspicious'; level = 'WARN';
+        title = (e.api || 'API') + ': STATUS says FAILED but the response payload says SUCCESS = true';
+      } else if (e.failed) {
+        kind = 'failed'; level = 'ERROR';
+        title = (e.api || 'API') + ' call failed' + (e.code || e.desc ? ': ' + [e.code, e.desc].filter(Boolean).join(' – ') : '');
+      } else {
+        kind = 'log'; level = (e.level === 'WARN') ? 'WARN' : 'ERROR';
+        title = (e.rootCause || e.message || e.raw).trim();
+      }
+      const key = kind + '|' + level + '|' + norm(title).slice(0, 200);
+      let it = map.get(key);
+      if (!it) {
+        it = { key, kind, level, title, ids: [], units: new Set(), first: e, last: e, hint: e.hint };
+        map.set(key, it);
+      }
+      it.ids.push(e.id);
+      // a failed call is logged at several hops, so count it once per Correlation ID
+      it.units.add((kind !== 'log' && e.corr) ? e.corr : 'e' + e.id);
+      it.last = e;
+      if (!it.hint && e.hint) it.hint = e.hint;
+      if (kind === 'suspicious') it.hint = 'Probably a logging bug: the call itself looks successful (see the payload). Check the mediator / sequence that sets STATUS.';
+    });
+    const rank = { ERROR: 0, WARN: 1 };
+    return Array.from(map.values()).map(it => {
+      it.count = it.units.size; delete it.units; return it;
+    }).sort((a, b) => (rank[a.level] - rank[b.level]) || (b.count - a.count));
+  }
+
+  function buildStats(entries) {
+    const s = { total: entries.length, error: 0, warn: 0, info: 0, debug: 0, other: 0, failedTx: 0, apis: [], first: null, last: null, slowest: null };
+    const apis = new Set(), failed = new Set();
+    entries.forEach(e => {
+      if (e.level === 'ERROR' || e.level === 'FATAL') s.error++;
+      else if (e.level === 'WARN') s.warn++;
+      else if (e.level === 'INFO') s.info++;
+      else if (e.level === 'DEBUG' || e.level === 'TRACE') s.debug++;
+      else s.other++;
+      if (e.api) apis.add(e.api);
+      if (e.failed) failed.add(e.corr || 'e' + e.id);
+      if (e.epoch !== null) {
+        if (s.first === null || e.epoch < s.first) s.first = e.epoch;
+        if (s.last === null || e.epoch > s.last) s.last = e.epoch;
+      }
+      if (!isNaN(e.timeMs) && (!s.slowest || e.timeMs > s.slowest.ms)) s.slowest = { ms: e.timeMs, id: e.id, api: e.api };
+    });
+    s.failedTx = failed.size;
+    s.apis = Array.from(apis).sort();
+    return s;
+  }
+
+  function parse(text) {
+    const lines = String(text).replace(/\r/g, '').split('\n');
+    const raw = [];
+    let cur = null;
+    for (const line of lines) {
+      const m = START_A.exec(line) || START_B.exec(line);
+      if (m) {
+        cur = { ts: m[1], level: normLevel(m[2]), head: line, message: m[3] || '', body: [] };
+        raw.push(cur);
+      } else if (cur) {
+        cur.body.push(line);
+      } else if (line.trim()) {
+        // text before the first timestamped line (e.g. a cut-off fragment)
+        cur = { ts: '', level: 'TEXT', head: line, message: line, body: [] };
+        raw.push(cur);
+      }
+    }
+    let list = raw;
+    // No timestamps anywhere: treat every non-empty line as its own entry and guess the level.
+    if (raw.length === 1 && raw[0].level === 'TEXT' && raw[0].body.length > 0) {
+      list = lines.filter(l => l.trim()).map(l => ({
+        ts: '', head: l, message: l, body: [],
+        level: /\b(ERROR|FATAL|SEVERE|Exception)\b/.test(l) ? 'ERROR' : /\bWARN(ING)?\b/.test(l) ? 'WARN' : 'TEXT'
+      }));
+    }
+    const entries = list.map((r, i) => enrich(r, i));
+    return { entries, issues: buildIssues(entries), stats: buildStats(entries) };
+  }
+
+  return { parse, extractJson };
+});
+
+  </script>
+
+  <!-- ===== Page logic ===== -->
+  <script>
+(function () {
+  'use strict';
+
+  const $ = (s) => document.querySelector(s);
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const PAGE = 200;
+  let data = null, filter = 'all', shown = PAGE, drawn = 0;
+
+  const clip = (s, n) => (s.length > n ? s.slice(0, n) + '\n… (' + (s.length - n) + ' more characters not shown)' : s);
+
+  // rows: [label, value, highlightAsBad?]
+  function table(rows) {
+    rows = rows.filter((r) => r[1] !== '' && r[1] !== undefined && r[1] !== null);
+    if (!rows.length) return '';
+    return '<table>' + rows.map((r) => '<tr><td>' + esc(r[0]) + '</td><td' + (r[2] ? ' class="bad"' : '') + '>' + esc(String(r[1]).replace(/\u0001/g, '')) + '</td></tr>').join('') + '</table>';
+  }
+  // a labelled data box.  kind: request | response | error | plain
+  function block(label, kind, value) {
+    const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2).replace(/"\u0001(-?\d+)"/g, '$1').replace(/"?\u0001/g, '');
+    return '<div class="label ' + kind + ' dot">' + esc(label) + '</div><pre class="data-' + kind + '">' + esc(clip(text, 60000)) + '</pre>';
+  }
+  const alertBox = (t) => '<div class="alert">' + esc(t) + '</div>';
+
+  function entryHtml(e) {
+    const f = e.fields, k = e.kind;
+    const isErr = e.level === 'ERROR' || e.level === 'FATAL' || e.failed;
+    const cls = (isErr ? 'error' : (e.level === 'WARN' || e.hasException) ? 'warn' : '') + (k === 'request' || k === 'response' ? ' ' + k : '');
+    const isEvent = !!(f.iface || f.logType || e.http);
+
+    // ---- header: time, level, request/response tag, API
+    let h = '<article class="entry ' + cls + '">';
+    h += '<div class="head"><span>' + esc(e.ts ? e.date + ' ' + e.time : 'No timestamp') + '</span>' +
+      '<span class="level">' + esc(e.level) + (e.failed ? ' · FAILED' : '') + '</span>' +
+      (k === 'request' || k === 'response' ? '<span class="kind ' + (e.failed ? 'failed' : k) + '">' + k.toUpperCase() + '</span>' : '') +
+      (e.api ? '<span class="api">' + esc(e.api) + '</span>' : (e.component ? '<span class="api">' + esc(e.component) + '</span>' : '')) +
+      (e.levelNote ? '<span class="note">(' + esc(e.levelNote) + ')</span>' : '') + '</div>';
+
+    // ---- 1) the original log line, exactly as pasted
+    const orig = (isEvent || e.kv) ? clip(e.raw, 20000) : clip(e.raw.split('\n')[0], 3000);
+    h += '<div class="label">Original log line</div><pre class="orig">' + esc(orig) + '</pre>';
+
+    // ---- 2) the arranged details below it
+    if (isEvent) {
+      let title;
+      if (k === 'error') title = 'Error: ' + (f.iface || f.logType);
+      else if (e.http) title = 'Response: HTTP ' + e.http.status;
+      else title = (k === 'request' ? 'Request' : k === 'response' ? 'Response' : 'Event') + ': ' + (f.iface || f.logType);
+      h += '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + esc(title) + '</div>';
+
+      const aksa = e.http ? [e.http.aksaSuccess && 'success = ' + e.http.aksaSuccess, e.http.aksaCode && 'code ' + e.http.aksaCode, e.http.aksaMessage].filter(Boolean).join(' · ') : '';
+      const eo = e.errorObj && !Array.isArray(e.errorObj) ? e.errorObj : null;
+      const onlyCodeMsg = eo && Object.keys(eo).every((x) => x === 'ERROR_CODE' || x === 'ERROR_MESSAGE');
+      h += table([
+        ['Correlation ID', e.corr], ['Processing ID', e.processingId], ['Transaction ID', f.tran], ['MSISDN', f.msisdn], ['Email', f.email], ['API', e.api],
+        ['Interface', f.iface], ['Stage', f.stage], ['Channel', f.channel],
+        ['HTTP status', e.http ? e.http.status + (e.http.type ? '  (' + e.http.type + ')' : '') : '', e.failed],
+        ['Status', f.status, e.failed], ['Result', [e.code, e.desc].filter(Boolean).join(' - '), e.failed], ['AKSA result', aksa],
+        ['Error code', onlyCodeMsg ? eo.ERROR_CODE : '', true], ['Error message', onlyCodeMsg ? eo.ERROR_MESSAGE : '', true],
+        ['Time taken', f.timeTaken], ['Server IP', f.serverIp], ['URL', f.resource], ['Target URL', e.targetUrl]
+      ]);
+      if (e.mismatch) h += alertBox('STATUS says FAILED, but the response data says SUCCESS = true. Check which one is correct.');
+      if (e.emptyPayload) h += alertBox('The response data is empty in this log line (RESPONSE_PAYLOAD has no value).');
+      if (e.errorText && !onlyCodeMsg) h += block('Error message', 'error', e.errorText);
+      const payload = e.http && e.http.body ? ['Response', e.http.body] :
+        f.response && typeof f.response === 'object' ? ['Response', f.response] :
+        f.request && typeof f.request === 'object' ? ['Request', f.request] : null;
+      if (payload) h += block(payload[0] + ' data', payload[0].toLowerCase(), payload[1]);
+      h += '</div>';
+
+    } else if (e.kv) {
+      const dir = String(e.kvMap.direction || '').toLowerCase();
+      const rows = [], blocks = [];
+      if (e.kv.lead) rows.push(['Message', e.kv.lead]);
+      e.kv.pairs.forEach((p) => {
+        const key = p[0], val = p[1];
+        const bad = /^(ERROR_|CAUSE_OF_ERROR|STATE_DESCRIPTION)/i.test(key) && String(val).trim() !== '' ||
+          (/^STATUS_CODE$/i.test(key) && parseInt(val, 10) >= 400);
+        if (typeof val === 'object' || String(val).length > 200 || String(val).indexOf('\n') >= 0 || !key) {
+          const kind = /error/i.test(key) ? 'error' : /request/i.test(key) || (/^payload$/i.test(key) && dir === 'request') ? 'request' :
+            /response/i.test(key) || (/^payload$/i.test(key) && dir === 'response') ? 'response' : 'plain';
+          blocks.push(block(key || 'Other text', kind, typeof val === 'string' ? val.trim() : val));
+        } else rows.push([key, String(val), bad]);
+      });
+      h += '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + esc(e.kvTitle) + '</div>' + table(rows) + blocks.join('') + '</div>';
+
+    } else if (e.frames.length) {
+      h += '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + esc(e.component || 'Exception') + '</div>' +
+        table([['Message', clip(e.text.split('\n')[0], 600)]]);
+      if (e.rootCause) h += block('Cause', 'error', e.rootCause);
+      h += '<details><summary>Show full stack trace (' + e.frames.length + ' lines)</summary><pre>' + esc(clip(e.body.join('\n'), 60000)) + '</pre></details></div>';
+
+    } else {
+      const msg = e.ts ? e.text : e.raw.split('\n')[0];
+      h += '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + esc(e.component || 'Message') + '</div>' +
+        table([['Message', clip(msg, 2000)]]);
+      if (e.body.length) h += block('More lines', 'plain', clip(e.body.join('\n'), 60000));
+      h += '</div>';
+    }
+    return h + '</article>';
+  }
+
+  // does an entry belong to the chosen button?  all | problems | api:<name>
+  function match(e) {
+    if (filter === 'all') return true;
+    if (filter === 'problems') return e.isProblem;
+    return e.api === filter.slice(4);
+  }
+
+  // one button per API found in the pasted logs (only when there is more than one)
+  function buildApiButtons() {
+    const counts = new Map();
+    data.entries.forEach((e) => { if (e.api) counts.set(e.api, (counts.get(e.api) || 0) + 1); });
+    const box = $('#apiFilters');
+    box.hidden = counts.size < 2;
+    box.innerHTML = counts.size < 2 ? '' : Array.from(counts).sort((x, y) => y[1] - x[1]).map((p) =>
+      '<button class="btn" data-filter="api:' + esc(p[0]) + '">' + esc(p[0]) + ' <span class="cnt">' + p[1] + '</span></button>').join('');
+  }
+
+  // Draws the first page, or (append = true) only the next page, so "Show more" stays fast on huge logs.
+  function render(append) {
+    const list = data.entries.filter(match);
+    const target = Math.min(shown, list.length);
+    const box = $('#logList');
+    if (!append || !drawn) { box.innerHTML = ''; drawn = 0; }
+    if (!list.length) box.innerHTML = '<p>No entries to show.</p>';
+    else if (target > drawn) box.insertAdjacentHTML('beforeend', list.slice(drawn, target).map(entryHtml).join(''));
+    drawn = target;
+    $('#moreBtn').hidden = list.length <= drawn;
+    $('#moreBtn').textContent = 'Show ' + Math.min(PAGE, list.length - drawn) + ' more (' + (list.length - drawn) + ' left)';
+    document.querySelectorAll('[data-filter]').forEach((b) => b.classList.toggle('on', b.dataset.filter === filter));
+  }
+
+  function arrange() {
+    const text = $('#logInput').value;
+    if (!text.trim()) { $('#logInput').focus(); return; }
+    data = LogParser.parse(text);
+    filter = 'all'; shown = PAGE;
+    const s = data.stats;
+    $('#summary').innerHTML =
+      '<span class="chip">' + s.total + ' entries</span>' +
+      '<span class="chip err">' + s.error + ' errors</span>' +
+      '<span class="chip warn">' + s.warn + ' warnings</span>' +
+      (s.failedTx ? '<span class="chip err">' + s.failedTx + ' failed API call' + (s.failedTx > 1 ? 's' : '') + '</span>' : '');
+    $('#logInput').classList.add('compact');   // the text box stays visible, just smaller
+    $('#resultView').hidden = false;
+    buildApiButtons();
+    render();
+    $('#resultView').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  $('#arrangeBtn').addEventListener('click', arrange);
+  $('#logInput').addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') arrange(); });
+  $('#clearBtn').addEventListener('click', () => {
+    $('#logInput').value = ''; $('#logInput').classList.remove('compact');
+    $('#resultView').hidden = true; $('#logInput').focus();
+  });
+  $('#resultView').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-filter]'); if (!b) return;
+    filter = b.dataset.filter; shown = PAGE; render();
+  });
+  $('#moreBtn').addEventListener('click', () => { shown += PAGE; render(true); });
+  document.querySelectorAll('[data-theme-set]').forEach((btn) => btn.addEventListener('click', () => {
+    const next = btn.dataset.themeSet;
+    document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('logreader-theme', next); } catch (e) { /* ignore */ }
+  }));
+})();
+
+  </script>
+</body>
+</html>
