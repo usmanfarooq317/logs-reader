@@ -208,6 +208,55 @@ summary:hover { color: var(--text); }
 mark { background: #ffd84d; color: #111113; border-radius: 3px; padding: 0 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .18); font-weight: 700; }
 pre { position: relative; }
 
+#moreBtn { display: block; margin-left: auto; margin-right: auto; }
+
+/* ----- Flow diagram ----- */
+.flow-wrap { text-align: center; margin-top: 18px; }
+.flow { text-align: left; margin-top: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 18px 20px 22px; }
+.flow-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.flow-title { font-size: 15px; font-weight: 650; }
+.flow-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.flow-legend { display: flex; flex-wrap: wrap; gap: 16px; margin: 14px 0 6px; font-size: 11px; color: var(--muted); }
+.flow-legend .lg::before { content: ""; display: inline-block; width: 12px; height: 12px; border-radius: 4px; margin-right: 6px; vertical-align: -2px;
+  background: color-mix(in srgb, var(--c) 16%, var(--surface)); border: 1px solid var(--c); }
+.lg.opt::before { border-style: dashed; }
+.lg.request, .fl-node.request { --c: var(--req); } .lg.response, .fl-node.response { --c: var(--res); }
+.lg.error, .fl-node.error { --c: var(--error); } .lg.other, .fl-node.other, .lg.opt { --c: var(--muted); }
+.flow-scroll { overflow: auto; padding: 8px 0 4px; }
+.fl-canvas { position: relative; margin: 0 auto; }
+.fl-svg { position: absolute; left: 0; top: 0; }
+.fl-edge { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.fl-ah { fill: var(--muted); }
+.fl-node { position: absolute; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; padding: 6px 10px;
+  border: 1.5px solid var(--c); border-radius: 12px; background: color-mix(in srgb, var(--c) 13%, var(--surface)); }
+.fl-node.opt { border-style: dashed; }
+.fl-t { font-size: 12px; font-weight: 650; line-height: 1.25; max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-word; }
+.fl-s { margin-top: 2px; font-size: 10px; color: var(--muted); line-height: 1.25; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fl-lab { position: absolute; transform: translateX(-50%); padding: 0 7px; font-size: 10px; line-height: 18px; color: var(--muted); background: var(--surface); border: 1px solid var(--border-strong); border-radius: 999px; }
+.fl-node { padding-right: 26px; }
+.fl-tog { position: absolute; top: 5px; right: 5px; width: 18px; height: 18px; padding: 0; border-radius: 50%; cursor: pointer; font-size: 11px; line-height: 16px; text-align: center;
+  color: var(--c); background: var(--surface); border: 1px solid var(--c); }
+.fl-tog:hover, .fl-tog.open { background: var(--c); color: var(--surface); }
+.fl-tog.open { transform: rotate(180deg); }
+.fl-node.sel { box-shadow: 0 0 0 3px color-mix(in srgb, var(--c) 35%, transparent); }
+.flow-main { display: flex; align-items: flex-start; gap: 18px; }
+.flow-main .flow-scroll { flex: 1 1 auto; min-width: 0; }
+.flow-main.has-body .flow-scroll { flex: 0 1 auto; max-width: 46%; }
+.flow-main.has-body .fl-canvas { margin: 0; }
+.flow-bodybox { flex: 1 1 0; min-width: 0; padding-left: 16px; border-left: 3px solid var(--border-strong); }
+@media (max-width: 760px) {
+  .flow-main { flex-direction: column; }
+  .flow-main.has-body .flow-scroll { max-width: 100%; }
+  .flow-bodybox { margin-top: 12px !important; padding-left: 0; border-left: 0; }
+}
+.fb-head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-bottom: 10px; }
+.fb-title { font-size: 13px; font-weight: 650; margin-right: auto; }
+.fb-nav { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; color: var(--muted); }
+.fb-nav .btn, .fb-head > .btn { padding: 4px 12px; font-size: 11.5px; }
+.flow-bodybox .entry { margin-bottom: 0; }
+.fb-meta { font: 11px var(--mono); color: var(--muted); margin: -2px 0 2px; word-break: break-all; }
+.flow-bodybox .label:first-of-type { margin-top: 6px; }
+
   </style>
 </head>
 <body>
@@ -260,6 +309,20 @@ pre { position: relative; }
         <div class="count" id="count"></div>
         <div id="logList"></div>
         <div class="more"><button class="btn" id="moreBtn" hidden>Show more</button></div>
+        <div class="flow-wrap" id="flowWrap" hidden>
+          <button class="btn primary" id="flowBtn">Show flow diagram</button>
+          <section class="flow" id="flowPanel" hidden aria-label="Flow diagram">
+            <div class="flow-head">
+              <div><div class="flow-title" id="flowTitle"></div><div class="flow-sub" id="flowSub"></div></div>
+              <button class="btn" id="flowClose" title="Close the diagram">Close &times;</button>
+            </div>
+            <div class="flow-legend"><span class="lg request">Request</span><span class="lg response">Response</span><span class="lg error">Error / failed</span><span class="lg other">Other step</span><span class="lg opt">Optional (not in every transaction)</span></div>
+            <div class="flow-main" id="flowMain">
+              <div class="flow-scroll" id="flowCanvas"></div>
+              <div class="flow-bodybox" id="flowBody" hidden></div>
+            </div>
+          </section>
+        </div>
       </section>
     </main>
   </div>
@@ -331,6 +394,17 @@ pre { position: relative; }
   function safeParse(txt) {
     return JSON.parse(txt.replace(/("(?:[^"\\]|\\.)*")|(-?\d{16,})(?![\d.eE])/g, function (m, str, num) { return str ? str : '"\u0001' + num + '"'; }));
   }
+  // Some logs hold a raw XML document where JSON expects a value:  {"REQUEST_TO_MI":{<?xml ...?><a>..</a>},"X":"1"}
+  // This turns each raw {<xml>} into a normal JSON string so the line can be parsed.
+  function repairXml(t) {
+    return t.replace(/\{\s*(<[\s\S]*?>)\s*\}(?=\s*(?:,\s*"|\}|\]|$))/g, function (m, x) { return JSON.stringify(x.trim()); });
+  }
+  function isXmlStr(s) { return typeof s === 'string' && /^\s*<[?!A-Za-z]/.test(s) && />\s*$/.test(s); }
+  function hasXml(v, depth) {
+    if (isXmlStr(v)) return true;
+    if (!v || typeof v !== 'object' || (depth || 0) > 4) return false;
+    return Object.keys(v).some(function (k) { return hasXml(v[k], (depth || 0) + 1); });
+  }
   function balancedAt(text, start) {
     const open = text[start], close = open === '{' ? '}' : ']';
     let depth = 0, inStr = false, esc = false;
@@ -349,7 +423,8 @@ pre { position: relative; }
         if (depth === 0) {
           const chunk = text.slice(start, i + 1);
           try { return { end: i + 1, value: safeParse(chunk) }; } catch (e) { /* try the repair below */ }
-          try { return { end: i + 1, value: safeParse(chunk.replace(/("\s*:\s*)(?=[,}])/g, '$1null')) }; } catch (e) { return null; }
+          try { return { end: i + 1, value: safeParse(chunk.replace(/("\s*:\s*)(?=[,}])/g, '$1null')) }; } catch (e) { /* try XML repair */ }
+          try { return { end: i + 1, value: safeParse(repairXml(chunk)) }; } catch (e) { return null; }
         }
       }
     }
@@ -505,6 +580,13 @@ pre { position: relative; }
     else if (d && /RESPONSE/i.test(str(d.LOG_TYPE))) e.kind = 'response';
     else if (e.http) e.kind = 'response';
     else if (/REQUEST_LOGGING|REQUEST_PAYLOAD/.test(r.message)) e.kind = 'request';
+    // payload-only entries such as {"GW_REQUEST": ...}, {"REQUEST_TO_MI": ...}, {"GW_RESPONSE": ...}
+    e.payloadKey = '';
+    if (d && !e.kind) {
+      const key = Object.keys(d).find(k => /^(gw_)?request(_to_\w+)?$|^request_(payload|body)$/i.test(k) || /^(gw_)?response(_from_\w+)?$|^response_(payload|body)$/i.test(k));
+      if (key) { e.payloadKey = key; e.kind = /request/i.test(key) ? 'request' : 'response'; }
+    }
+    e.hasXml = !!(d && hasXml(d));
     e.targetUrl = d ? str(d.TARGET_URL) : '';
 
     e.corr = e.fields.corr || (/correlation[_-]?id"?\s*[:=]\s*"?([\w-]{8,})/i.exec(e.raw) || [])[1] || '';
@@ -541,8 +623,8 @@ pre { position: relative; }
       if (!e.api && v('api_name')) e.api = str(v('api_name'));
       const iface = str(v('interface')), dir = str(v('direction')).toLowerCase();
       const keys = Object.keys(M).join(' ');
-      if (/incom+ing|request/i.test(iface) || dir === 'request' || /request_(payload|body)|log_request/i.test(keys)) e.kind = 'request';
-      if (/outgoing|response/i.test(iface) || dir === 'response' || /response_(payload|body)|log_response/i.test(keys)) e.kind = 'response';
+      if (/incom+ing|request/i.test(iface) || dir === 'request' || /request_(payload|body)|log_request|\bgw_request\b|\brequest_to_\w+/i.test(keys)) e.kind = 'request';
+      if (/outgoing|response/i.test(iface) || dir === 'response' || /response_(payload|body)|log_response|\bgw_response\b|\bresponse_from_\w+/i.test(keys)) e.kind = 'response';
       const sc = parseInt(str(v('status_code')), 10);
       if (!isNaN(sc) && sc >= 400) e.failed = true;
       const ec = str(v('error_code')).trim();
@@ -673,10 +755,23 @@ pre { position: relative; }
     let list = raw;
     // No timestamps anywhere: treat every non-empty line as its own entry and guess the level.
     if (raw.length === 1 && raw[0].level === 'TEXT' && raw[0].body.length > 0) {
-      list = lines.filter(l => l.trim()).map(l => ({
-        ts: '', head: l, message: l, body: [],
-        level: /\b(ERROR|FATAL|SEVERE|Exception)\b/.test(l) ? 'ERROR' : /\bWARN(ING)?\b/.test(l) ? 'WARN' : 'TEXT'
-      }));
+      list = [];
+      const src = lines.filter(l => l.trim());
+      for (let i = 0; i < src.length; i++) {
+        const l = src[i];
+        let end = i;
+        if (/^\s*[\[{]/.test(l)) {              // a pasted JSON block, possibly over many lines: keep it in one entry
+          for (let j = i; j < Math.min(src.length, i + 3000); j++) {
+            const chunk = src.slice(i, j + 1).join('\n').trim();
+            if (balancedAt(chunk, 0)) { end = j; break; }
+          }
+        }
+        list.push({
+          ts: '', head: l, message: l, body: src.slice(i + 1, end + 1),
+          level: /\b(ERROR|FATAL|SEVERE|Exception)\b/.test(l) ? 'ERROR' : /\bWARN(ING)?\b/.test(l) ? 'WARN' : 'TEXT'
+        });
+        i = end;
+      }
     }
     const entries = list.map((r, i) => enrich(r, i));
     return { entries, issues: buildIssues(entries), stats: buildStats(entries) };
@@ -712,6 +807,47 @@ pre { position: relative; }
 
   const clip = (s, n) => (s.length > n ? s.slice(0, n) + '\n… (' + (s.length - n) + ' more characters not shown)' : s);
 
+  // ---- XML inside logs: show it as indented lines instead of one long escaped string
+  const isXml = (s) => typeof s === 'string' && /^\s*<[?!A-Za-z]/.test(s) && />\s*$/.test(s);
+  function prettyXml(s) {
+    const tok = s.trim().replace(/>\s+</g, '><').split(/(<[^>]+>)/).filter((x) => x.trim() !== '');
+    const out = []; let d = 0;
+    for (let i = 0; i < tok.length; i++) {
+      const t = tok[i].trim(), pad = '  '.repeat(Math.max(d, 0));
+      if (t[0] !== '<') { out.push(pad + t); continue; }
+      if (/^<[?!]/.test(t) || /\/>$/.test(t)) { out.push(pad + t); continue; }
+      if (t[1] === '/') { d--; out.push('  '.repeat(Math.max(d, 0)) + t); continue; }
+      if (tok[i + 1] && tok[i + 1][0] !== '<' && tok[i + 2] && /^<\//.test(tok[i + 2].trim())) { out.push(pad + t + tok[i + 1].trim() + tok[i + 2].trim()); i += 2; continue; }
+      out.push(pad + t); d++;
+    }
+    return out.join('\n');
+  }
+  function pretty(v, ind) {
+    ind = ind || '';
+    if (typeof v === 'string') {
+      const t = v.replace(/\u0001/g, '');
+      if (isXml(t)) return '\n' + prettyXml(t).split('\n').map((l) => ind + '  ' + l).join('\n');
+      return JSON.stringify(t);
+    }
+    if (v && typeof v === 'object') {
+      const keys = Object.keys(v);
+      if (!keys.length) return Array.isArray(v) ? '[]' : '{}';
+      const o = Array.isArray(v) ? '[' : '{', c = Array.isArray(v) ? ']' : '}';
+      return o + '\n' + keys.map((k) => ind + '  ' + (Array.isArray(v) ? '' : JSON.stringify(k) + ': ') + pretty(v[k], ind + '  ')).join(',\n') + '\n' + ind + c;
+    }
+    return JSON.stringify(v);
+  }
+  // short plain values of an object (shown in the table) and the rest (shown in the box)
+  function splitScalars(o) {
+    const rows = [], rest = {};
+    Object.keys(o).forEach((k) => {
+      const v = o[k];
+      if (v !== null && typeof v !== 'object' && !isXml(v) && String(v).length <= 120 && String(v).indexOf('\n') < 0) rows.push([k, String(v).replace(/\u0001/g, '')]);
+      else rest[k] = v;
+    });
+    return { rows, rest };
+  }
+
   // rows: [label, value, highlightAsBad?]
   function table(rows) {
     rows = rows.filter((r) => r[1] !== '' && r[1] !== undefined && r[1] !== null);
@@ -720,9 +856,10 @@ pre { position: relative; }
   }
   // a labelled data box.  kind: request | response | error | plain
   function block(label, kind, value) {
-    const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2).replace(/"\u0001(-?\d+)"/g, '$1').replace(/"?\u0001/g, '');
+    const text = typeof value === 'string' ? (isXml(value) ? prettyXml(value) : value) : (hasXmlIn(value) ? pretty(value) : JSON.stringify(value, null, 2)).replace(/"\u0001(-?\d+)"/g, '$1').replace(/"?\u0001/g, '');
     return '<div class="label ' + kind + ' dot">' + esc(label) + '</div><pre class="data-' + kind + '">' + hl(clip(text, 60000)) + '</pre>';
   }
+  const hasXmlIn = (v, d) => isXml(v) || (!!v && typeof v === 'object' && (d || 0) < 5 && Object.keys(v).some((k) => hasXmlIn(v[k], (d || 0) + 1)));
   const alertBox = (t) => '<div class="alert">' + esc(t) + '</div>';
 
   function entryHtml(e) {
@@ -740,7 +877,7 @@ pre { position: relative; }
       (e.levelNote ? '<span class="note">(' + esc(e.levelNote) + ')</span>' : '') + '</div>';
 
     // ---- 1) the original log line, exactly as pasted
-    const orig = (isEvent || e.kv) ? clip(e.raw, 20000) : clip(e.raw.split('\n')[0], 3000);
+    const orig = (isEvent || e.kv || e.payloadKey) ? clip(e.raw, 20000) : clip(e.raw.split('\n')[0], 3000);
     h += '<div class="label">Original log line</div><pre class="orig">' + hl(orig) + '</pre>';
 
     // ---- 2) the arranged details below it
@@ -779,13 +916,30 @@ pre { position: relative; }
         const key = p[0], val = p[1];
         const bad = /^(ERROR_|CAUSE_OF_ERROR|STATE_DESCRIPTION)/i.test(key) && String(val).trim() !== '' ||
           (/^STATUS_CODE$/i.test(key) && parseInt(val, 10) >= 400);
-        if (typeof val === 'object' || String(val).length > 200 || String(val).indexOf('\n') >= 0 || !key) {
+        if (val && typeof val === 'object' && !Array.isArray(val) && hasXmlIn(val)) {
+          const sp = splitScalars(val);
+          sp.rows.forEach((r) => rows.push(r));
+          const kind = /error/i.test(key) ? 'error' : /request/i.test(key) ? 'request' : /response/i.test(key) ? 'response' : 'plain';
+          Object.keys(sp.rest).forEach((k2) => blocks.push(block(key + ' · ' + k2, kind, sp.rest[k2])));
+        } else if (typeof val === 'object' || String(val).length > 200 || String(val).indexOf('\n') >= 0 || !key) {
           const kind = /error/i.test(key) ? 'error' : /request/i.test(key) || (/^payload$/i.test(key) && dir === 'request') ? 'request' :
             /response/i.test(key) || (/^payload$/i.test(key) && dir === 'response') ? 'response' : 'plain';
           blocks.push(block(key || 'Other text', kind, typeof val === 'string' ? val.trim() : val));
         } else rows.push([key, String(val), bad]);
       });
       h += '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + hl(e.kvTitle) + '</div>' + table(rows) + blocks.join('') + '</div>';
+
+    } else if (e.payloadKey && e.json && typeof e.json === 'object') {
+      const kind = k === 'request' ? 'request' : 'response';
+      const top = e.json, rows = [], blocks = [];
+      Object.keys(top).forEach((key) => {
+        const val = top[key];
+        if (val && typeof val === 'object' && !Array.isArray(val) && key !== e.payloadKey) { blocks.push(block(key, 'plain', val)); return; }
+        if (val !== null && typeof val === 'object') blocks.push(block(key, key === e.payloadKey ? kind : 'plain', val));
+        else if (isXml(val) || String(val).length > 120) blocks.push(block(key, key === e.payloadKey ? kind : 'plain', typeof val === 'string' ? (isXml(val) ? prettyXml(val) : val) : val));
+        else rows.push([key, String(val).replace(/\u0001/g, '')]);
+      });
+      h += '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + esc((k === 'request' ? 'Request: ' : 'Response: ') + e.payloadKey) + '</div>' + table(rows) + blocks.join('') + '</div>';
 
     } else if (e.frames.length) {
       h += '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + esc(e.component || 'Exception') + '</div>' +
@@ -837,9 +991,140 @@ pre { position: relative; }
     const counts = new Map();
     data.entries.forEach((e) => { if (e.api) counts.set(e.api, (counts.get(e.api) || 0) + 1); });
     const box = $('#apiFilters');
+    singleApi = counts.size === 1 ? Array.from(counts.keys())[0] : '';
     box.hidden = counts.size < 2;
     box.innerHTML = counts.size < 2 ? '' : Array.from(counts).sort((x, y) => y[1] - x[1]).map((p) =>
       '<button class="btn" data-filter="api:' + esc(p[0]) + '">' + esc(p[0]) + ' <span class="cnt">' + p[1] + '</span></button>').join('');
+  }
+
+  // ---- Flow diagram of ONE api: the steps seen in its logs and which step followed which (counted per transaction)
+  let singleApi = '';
+  const flowApi = () => (filter.slice(0, 4) === 'api:' ? filter.slice(4) : singleApi);
+  function stepOf(e) {
+    const f = e.fields, k = e.kind;
+    const bad = e.level === 'ERROR' || e.level === 'FATAL' || e.failed;
+    let title;
+    if (e.http) title = 'HTTP ' + e.http.status + ' response';
+    else if (f.iface || f.logType) title = (f.iface || f.logType).replace(/_/g, ' ');
+    else if (e.payloadKey) title = e.payloadKey.replace(/_/g, ' ');
+    else if (e.kv) title = e.kvTitle;
+    else if (e.frames.length) title = 'Exception: ' + (e.component || 'see stack trace');
+    else title = (e.ts ? e.text : e.raw.split('\n')[0]).replace(/\s+/g, ' ');
+    title = String(title).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '…').replace(/\d{5,}/g, '…');
+    if (title.length > 64) title = title.slice(0, 64) + '…';
+    const sub = [f.status, [e.code, e.desc].filter(Boolean).join(' - ')].filter(Boolean).join(' · ');
+    const cls = bad ? 'error' : (k === 'request' || k === 'response' ? k : 'other');
+    return { key: cls + '|' + title, cls, kind: k ? k : (bad ? 'error' : String(e.level).toLowerCase()), title, sub: sub.length > 60 ? sub.slice(0, 60) + '…' : sub };
+  }
+
+  // just the body of one log entry (request / response / error data), without the original line and the details table
+  function bodyOnly(e) {
+    const box = document.createElement('div');
+    box.innerHTML = entryHtml(e);
+    const meta = '<div class="fb-meta">' + esc(e.ts ? e.date + ' ' + e.time : 'No timestamp') + (e.corr ? ' &middot; ' + esc(e.corr) : '') +
+      (e.fields.status ? ' &middot; ' + esc(e.fields.status) : '') + '</div>';
+    const pres = Array.from(box.querySelectorAll('pre[class^="data-"]'));
+    if (pres.length) return meta + pres.map((p) => { const l = p.previousElementSibling; return (l && l.classList.contains('label') ? l.outerHTML : '') + p.outerHTML; }).join('');
+    const t = box.querySelector('.arranged .title'), tb = box.querySelector('.arranged table');       // no data box in this entry: show its message
+    return meta + (t ? '<div class="title">' + t.innerHTML + '</div>' : '') + (tb ? tb.outerHTML : '');
+  }
+  let flowKeys = [], flowNodes = null, flowPos = null, flowSel = -1, flowOcc = 0;
+  // the arrow on a step opens the log body (request / response data) of that step under the diagram
+  function showFlowBody() {
+    const panel = $('#flowBody');
+    document.querySelectorAll('#flowCanvas .fl-node').forEach((x) => x.classList.toggle('sel', +x.dataset.fi === flowSel));
+    document.querySelectorAll('#flowCanvas .fl-tog').forEach((x) => x.classList.toggle('open', +x.dataset.fi === flowSel));
+    $('#flowMain').classList.toggle('has-body', flowSel >= 0);
+    if (flowSel < 0) { panel.hidden = true; return; }
+    const n = flowNodes.get(flowKeys[flowSel]), list = n.entries;
+    flowOcc = Math.max(0, Math.min(flowOcc, list.length - 1));
+    panel.hidden = false;
+    panel.style.marginTop = (flowPos.get(flowKeys[flowSel]).y + 8) + 'px';      // level with the step that was clicked
+    panel.innerHTML = '<div class="fb-head"><div class="fb-title">' + esc(n.title) + '</div>' +
+      (list.length > 1 ? '<div class="fb-nav"><button class="btn" data-nav="-1" aria-label="Previous log entry">&#8249;</button><span>' + (flowOcc + 1) + ' of ' + list.length + ' log entries</span><button class="btn" data-nav="1" aria-label="Next log entry">&#8250;</button></div>' : '') +
+      '<button class="btn" data-nav="x">Hide &times;</button></div>' + bodyOnly(list[flowOcc]);
+  }
+  function renderFlow() {
+    const api = flowApi();
+    const list = data.entries.filter((e) => (!api || e.api === api || singleApi) && textMatch(e));
+    // one sequence of steps per transaction (Correlation ID); logs without one form a single sequence
+    const seqs = new Map(), nodes = new Map();
+    list.forEach((e) => {
+      const id = e.corr || e.fields.tran || '';
+      const s = stepOf(e);
+      let q = seqs.get(id); if (!q) { q = []; seqs.set(id, q); }
+      if (!q.length || q[q.length - 1] !== s.key) q.push(s.key);
+      const n = nodes.get(s.key) || (nodes.set(s.key, { key: s.key, cls: s.cls, kind: s.kind, title: s.title, subs: new Map(), tx: new Set(), entries: [] }), nodes.get(s.key));
+      n.tx.add(id); n.entries.push(e); if (s.sub) n.subs.set(s.sub, (n.subs.get(s.sub) || 0) + 1);
+    });
+    const total = seqs.size;
+    $('#flowTitle').textContent = 'Flow of ' + (api || 'the logs');
+    if (!list.length) { $('#flowSub').textContent = ''; $('#flowCanvas').innerHTML = '<p>No steps to show.</p>'; return; }
+
+    // keep the most common steps so the picture stays readable
+    const MAXN = 24;
+    let keys = Array.from(nodes.keys());
+    const hidden = Math.max(0, keys.length - MAXN);
+    if (hidden) keys = keys.sort((x, y) => nodes.get(y).tx.size - nodes.get(x).tx.size).slice(0, MAXN);
+    const keep = new Set(keys);
+    const edges = new Map(), roots = [];
+    seqs.forEach((q) => {
+      const k = q.filter((x) => keep.has(x));
+      if (k.length && roots.indexOf(k[0]) < 0) roots.push(k[0]);
+      for (let i = 1; i < k.length; i++) { const id = k[i - 1] + '>>' + k[i]; edges.set(id, (edges.get(id) || 0) + 1); }
+    });
+    const out = new Map(); keys.forEach((k) => out.set(k, []));
+    edges.forEach((n, id) => { const p = id.split('>>'); out.get(p[0]).push({ to: p[1], n }); });
+    out.forEach((l) => l.sort((x, y) => y.n - x.n));
+
+    // loops are skipped; a step sits one row below the lowest step that leads to it
+    const state = new Map(), back = new Set();
+    const dfs = (k) => { state.set(k, 1); out.get(k).forEach((x) => { const st = state.get(x.to); if (st === 1) back.add(k + '>>' + x.to); else if (!st) dfs(x.to); }); state.set(k, 2); };
+    roots.forEach((r) => { if (!state.get(r)) dfs(r); }); keys.forEach((k) => { if (!state.get(k)) dfs(k); });
+    const fwd = [], inc = new Map(); keys.forEach((k) => inc.set(k, []));
+    out.forEach((l, k) => l.forEach((x) => { if (x.to !== k && !back.has(k + '>>' + x.to)) { fwd.push({ from: k, to: x.to, n: x.n }); inc.get(x.to).push(k); } }));
+    const depth = new Map();
+    const dep = (k) => { if (!depth.has(k)) depth.set(k, inc.get(k).length ? Math.max.apply(null, inc.get(k).map(dep)) + 1 : 0); return depth.get(k); };
+    keys.forEach(dep);
+    const order = keys.slice().sort((x, y) => depth.get(x) - depth.get(y));
+    const levels = []; order.forEach((k) => { (levels[depth.get(k)] = levels[depth.get(k)] || []).push(k); });
+
+    const NW = 196, NH = 58, GX = 34, GY = 62, pos = new Map();
+    levels.forEach((lv, d) => {
+      const want = lv.map((k, i) => {
+        const ps = fwd.filter((x) => x.to === k && pos.has(x.from)).map((x) => pos.get(x.from).x);
+        return { k, x: ps.length ? ps.reduce((s, v) => s + v, 0) / ps.length : i * (NW + GX) };
+      }).sort((x, y) => x.x - y.x);
+      let prev = -1e9;
+      want.forEach((w) => { w.x = Math.max(w.x, prev + NW + GX); prev = w.x; pos.set(w.k, { x: w.x, y: d * (NH + GY) }); });
+    });
+    let minX = 1e9, maxX = -1e9, maxY = 0;
+    pos.forEach((p) => { minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); maxY = Math.max(maxY, p.y); });
+    pos.forEach((p) => { p.x = p.x - minX + 10; p.y += 6; });
+    const W = maxX - minX + NW + 20, H = maxY + NH + 14;
+
+    let svg = '<svg class="fl-svg" width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '"><defs><marker id="flArrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="fl-ah"/></marker></defs>';
+    let labels = '';
+    fwd.forEach((x) => {
+      const a = pos.get(x.from), b = pos.get(x.to), x1 = a.x + NW / 2, y1 = a.y + NH, x2 = b.x + NW / 2, y2 = b.y, ym = y1 + GY / 2;
+      const branch = fwd.filter((z) => z.from === x.from).length > 1;
+      svg += '<path class="fl-edge" marker-end="url(#flArrow)" d="M' + x1 + ' ' + y1 + (x1 === x2 ? ' V' + y2 : ' V' + ym + ' H' + x2 + ' V' + y2) + '"/>';
+      if (branch || total > 1 && x.n !== total) labels += '<span class="fl-lab" style="left:' + x2 + 'px;top:' + (ym - 9) + 'px">' + x.n + '&times;</span>';
+    });
+    svg += '</svg>';
+    let nh = '';
+    keys.forEach((k, ki) => {
+      const n = nodes.get(k), p = pos.get(k);
+      let sub = ''; let best = 0; n.subs.forEach((c, s) => { if (c > best) { best = c; sub = s; } });
+      const optional = total > 1 && n.tx.size < total;
+      nh += '<div class="fl-node ' + n.cls + (optional ? ' opt' : '') + '" data-fi="' + ki + '" style="left:' + p.x + 'px;top:' + p.y + 'px;width:' + NW + 'px;height:' + NH + 'px">' +
+        '<button class="fl-tog" data-fi="' + ki + '" title="Show the log body of this step" aria-label="Show the log body of this step">&#9662;</button>' +
+        '<div class="fl-t" title="' + esc(n.title) + '">' + esc(n.title) + '</div><div class="fl-s">' + esc(n.kind) + (sub ? ' · ' + esc(sub) : '') + (total > 1 ? ' · ' + n.tx.size + ' of ' + total : '') + '</div></div>';
+    });
+    flowKeys = keys; flowNodes = nodes; flowPos = pos; flowSel = -1; $('#flowBody').hidden = true; $('#flowMain').classList.remove('has-body');
+    $('#flowCanvas').innerHTML = '<div class="fl-canvas" style="width:' + W + 'px;height:' + H + 'px">' + svg + labels + nh + '</div>';
+    $('#flowSub').textContent = list.length + ' log entries · ' + total + (total === 1 ? ' transaction' : ' transactions') + ' · ' + keys.length + ' steps' +
+      (hidden ? ' (' + hidden + ' rarer steps hidden)' : '') + (total > 1 ? '. The number on an arrow is how many transactions took that path.' : '');
   }
 
   // Draws the first page, or (append = true) only the next page, so "Show more" stays fast on huge logs.
@@ -860,6 +1145,10 @@ pre { position: relative; }
     });
     const act = tf.some((s) => s.trim());
     $('#count').textContent = (act || filter !== 'all') ? 'Showing ' + list.length + ' of ' + data.entries.length + ' entries' : '';
+    const showFlow = !!flowApi() && list.length > 0;           // only when one specific API is being looked at
+    $('#flowWrap').hidden = !showFlow;
+    if (!showFlow) $('#flowPanel').hidden = true;
+    else if (!$('#flowPanel').hidden) renderFlow();
     $('#moreBtn').hidden = list.length <= drawn;
     $('#moreBtn').textContent = 'Show ' + Math.min(PAGE, list.length - drawn) + ' more (' + (list.length - drawn) + ' left)';
     document.querySelectorAll('[data-filter]').forEach((b) => b.classList.toggle('on', b.dataset.filter === filter));
@@ -888,7 +1177,7 @@ pre { position: relative; }
   $('#logInput').addEventListener('keydown', (ev) => { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') arrange(); });
   $('#clearBtn').addEventListener('click', () => {
     $('#logInput').value = ''; $('#logInput').classList.remove('compact');
-    $('#resultView').hidden = true; $('#logInput').focus();
+    $('#resultView').hidden = true; $('#flowPanel').hidden = true; $('#logInput').focus();
   });
   $('#resultView').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-filter]'); if (!b) return;
@@ -911,6 +1200,20 @@ pre { position: relative; }
     else if (md) { tfMode = md.dataset.mode; renderTf(); refilter(); }
   });
   tfBox.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.dataset.i !== undefined) { clearTimeout(tfTimer); refilter(); } });
+  $('#flowBtn').addEventListener('click', () => { renderFlow(); $('#flowPanel').hidden = false; $('#flowPanel').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  $('#flowCanvas').addEventListener('click', (ev) => {
+    const b = ev.target.closest('.fl-tog'); if (!b) return;
+    const i = +b.dataset.fi;
+    if (flowSel === i) flowSel = -1; else { flowSel = i; flowOcc = 0; }
+    showFlowBody();
+    if (flowSel >= 0) $('#flowBody').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
+  $('#flowBody').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-nav]'); if (!b) return;
+    if (b.dataset.nav === 'x') flowSel = -1; else flowOcc += +b.dataset.nav;
+    showFlowBody();
+  });
+  $('#flowClose').addEventListener('click', () => { $('#flowPanel').hidden = true; $('#flowBtn').scrollIntoView({ block: 'center' }); });
   $('#moreBtn').addEventListener('click', () => { shown += PAGE; render(true); });
   document.querySelectorAll('[data-theme-set]').forEach((btn) => btn.addEventListener('click', () => {
     const next = btn.dataset.themeSet;
