@@ -179,10 +179,10 @@ summary:hover { color: var(--text); }
 .cnt { opacity: .6; margin-left: 4px; font-size: 12px; }
 
 /* ----- text filters (Ref ID) ----- */
-.tf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.tf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: 10px; }
 .tf-box { position: relative; display: inline-flex; align-items: center; }
 .tf-input {
-  width: 360px; max-width: 100%; padding: 9px 36px 9px 16px; font: 13px var(--mono); color: var(--text);
+  width: 280px; max-width: 100%; padding: 9px 36px 9px 16px; font: 13px var(--mono); color: var(--text);
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: 999px;
 }
 .tf-input:focus { outline: none; border-color: var(--ink); }
@@ -197,6 +197,9 @@ summary:hover { color: var(--text); }
 .tf-mode .btn { padding: 5px 13px; font-size: 13px; }
 .count { margin: -4px 0 14px 4px; font-size: 13px; color: var(--muted); }
 .count:empty { display: none; }
+
+mark { background: #ffd84d; color: #111113; border-radius: 3px; padding: 0 2px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .18); font-weight: 700; }
+pre { position: relative; }
 
   </style>
 </head>
@@ -244,9 +247,9 @@ summary:hover { color: var(--text); }
         <div class="filters">
           <button class="btn on" data-filter="all">All entries</button>
           <button class="btn" data-filter="problems">Errors and warnings only</button>
+          <div class="tf-row" id="textFilter"></div>
         </div>
         <div class="filters api-filters" id="apiFilters" hidden></div>
-        <div class="tf-row" id="textFilter"></div>
         <div class="count" id="count"></div>
         <div id="logList"></div>
         <div class="more"><button class="btn" id="moreBtn" hidden>Show more</button></div>
@@ -688,18 +691,30 @@ summary:hover { color: var(--text); }
   let data = null, filter = 'all', shown = PAGE, drawn = 0;
   let tf = [''], tfMode = 'any';          // text filters (ref id etc.) and how they combine
 
+  // escape for HTML and wrap every text-filter match in <mark>, so the user sees where it matched
+  let hlRe = null;
+  function hl(s) {
+    s = String(s);
+    if (!hlRe) return esc(s);
+    return s.split(hlRe).map((p, i) => (i % 2 ? '<mark>' + esc(p) + '</mark>' : esc(p))).join('');
+  }
+  function setHighlight() {
+    const terms = Array.from(new Set(tf.map((x) => x.trim()).filter(Boolean))).sort((x, y) => y.length - x.length);
+    hlRe = terms.length ? new RegExp('(' + terms.map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi') : null;
+  }
+
   const clip = (s, n) => (s.length > n ? s.slice(0, n) + '\n… (' + (s.length - n) + ' more characters not shown)' : s);
 
   // rows: [label, value, highlightAsBad?]
   function table(rows) {
     rows = rows.filter((r) => r[1] !== '' && r[1] !== undefined && r[1] !== null);
     if (!rows.length) return '';
-    return '<table>' + rows.map((r) => '<tr><td>' + esc(r[0]) + '</td><td' + (r[2] ? ' class="bad"' : '') + '>' + esc(String(r[1]).replace(/\u0001/g, '')) + '</td></tr>').join('') + '</table>';
+    return '<table>' + rows.map((r) => '<tr><td>' + esc(r[0]) + '</td><td' + (r[2] ? ' class="bad"' : '') + '>' + hl(String(r[1]).replace(/\u0001/g, '')) + '</td></tr>').join('') + '</table>';
   }
   // a labelled data box.  kind: request | response | error | plain
   function block(label, kind, value) {
     const text = typeof value === 'string' ? value : JSON.stringify(value, null, 2).replace(/"\u0001(-?\d+)"/g, '$1').replace(/"?\u0001/g, '');
-    return '<div class="label ' + kind + ' dot">' + esc(label) + '</div><pre class="data-' + kind + '">' + esc(clip(text, 60000)) + '</pre>';
+    return '<div class="label ' + kind + ' dot">' + esc(label) + '</div><pre class="data-' + kind + '">' + hl(clip(text, 60000)) + '</pre>';
   }
   const alertBox = (t) => '<div class="alert">' + esc(t) + '</div>';
 
@@ -719,7 +734,7 @@ summary:hover { color: var(--text); }
 
     // ---- 1) the original log line, exactly as pasted
     const orig = (isEvent || e.kv) ? clip(e.raw, 20000) : clip(e.raw.split('\n')[0], 3000);
-    h += '<div class="label">Original log line</div><pre class="orig">' + esc(orig) + '</pre>';
+    h += '<div class="label">Original log line</div><pre class="orig">' + hl(orig) + '</pre>';
 
     // ---- 2) the arranged details below it
     if (isEvent) {
@@ -727,7 +742,7 @@ summary:hover { color: var(--text); }
       if (k === 'error') title = 'Error: ' + (f.iface || f.logType);
       else if (e.http) title = 'Response: HTTP ' + e.http.status;
       else title = (k === 'request' ? 'Request' : k === 'response' ? 'Response' : 'Event') + ': ' + (f.iface || f.logType);
-      h += '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + esc(title) + '</div>';
+      h += '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + hl(title) + '</div>';
 
       const aksa = e.http ? [e.http.aksaSuccess && 'success = ' + e.http.aksaSuccess, e.http.aksaCode && 'code ' + e.http.aksaCode, e.http.aksaMessage].filter(Boolean).join(' · ') : '';
       const eo = e.errorObj && !Array.isArray(e.errorObj) ? e.errorObj : null;
@@ -763,13 +778,13 @@ summary:hover { color: var(--text); }
           blocks.push(block(key || 'Other text', kind, typeof val === 'string' ? val.trim() : val));
         } else rows.push([key, String(val), bad]);
       });
-      h += '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + esc(e.kvTitle) + '</div>' + table(rows) + blocks.join('') + '</div>';
+      h += '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + hl(e.kvTitle) + '</div>' + table(rows) + blocks.join('') + '</div>';
 
     } else if (e.frames.length) {
       h += '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + esc(e.component || 'Exception') + '</div>' +
         table([['Message', clip(e.text.split('\n')[0], 600)]]);
       if (e.rootCause) h += block('Cause', 'error', e.rootCause);
-      h += '<details><summary>Show full stack trace (' + e.frames.length + ' lines)</summary><pre>' + esc(clip(e.body.join('\n'), 60000)) + '</pre></details></div>';
+      h += '<details><summary>Show full stack trace (' + e.frames.length + ' lines)</summary><pre>' + hl(clip(e.body.join('\n'), 60000)) + '</pre></details></div>';
 
     } else {
       const msg = e.ts ? e.text : e.raw.split('\n')[0];
@@ -820,6 +835,7 @@ summary:hover { color: var(--text); }
 
   // Draws the first page, or (append = true) only the next page, so "Show more" stays fast on huge logs.
   function render(append) {
+    setHighlight();
     const list = data.entries.filter(match);
     const target = Math.min(shown, list.length);
     const box = $('#logList');
@@ -827,6 +843,12 @@ summary:hover { color: var(--text); }
     if (!list.length) box.innerHTML = '<p>No entries to show.</p>';
     else if (target > drawn) box.insertAdjacentHTML('beforeend', list.slice(drawn, target).map(entryHtml).join(''));
     drawn = target;
+    if (hlRe) box.querySelectorAll('pre').forEach((pre) => {            // bring the first match into view inside long boxes
+      const m = pre.querySelector('mark'); if (!m || pre.dataset.s) return;
+      pre.dataset.s = 1;
+      const d = pre.closest('details'); if (d) d.open = true;
+      pre.scrollTop = Math.max(0, m.offsetTop - 36);
+    });
     const act = tf.some((s) => s.trim());
     $('#count').textContent = (act || filter !== 'all') ? 'Showing ' + list.length + ' of ' + data.entries.length + ' entries' : '';
     $('#moreBtn').hidden = list.length <= drawn;
