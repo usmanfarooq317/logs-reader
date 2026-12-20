@@ -179,22 +179,29 @@ summary:hover { color: var(--text); }
 .cnt { opacity: .6; margin-left: 4px; font-size: 12px; }
 
 /* ----- text filters (Ref ID) ----- */
-.tf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: 10px; }
+.filters:has(.tf-row) { align-items: center; }
+.tf-row { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-left: auto; }
 .tf-box { position: relative; display: inline-flex; align-items: center; }
+.tf-ico { position: absolute; left: 15px; color: var(--muted); pointer-events: none; }
 .tf-input {
-  width: 280px; max-width: 100%; padding: 9px 36px 9px 16px; font: 13px var(--mono); color: var(--text);
+  width: 300px; max-width: 100%; height: 42px; padding: 0 40px 0 40px; font: 14px var(--sans); color: var(--text);
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: 999px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .06); transition: border-color .15s, box-shadow .15s;
 }
-.tf-input:focus { outline: none; border-color: var(--ink); }
-.tf-input::placeholder { color: var(--muted); font-family: var(--sans); }
-.tf-x { position: absolute; right: 6px; width: 24px; height: 24px; border: 0; border-radius: 50%; cursor: pointer; font-size: 17px; line-height: 1;
-  color: var(--muted); background: transparent; }
-.tf-x:hover { background: var(--surface-2); color: var(--text); }
-.tf-add { width: 36px; height: 36px; border-radius: 50%; cursor: pointer; font: 500 22px/1 var(--sans); color: var(--ink-text);
-  background: var(--ink); border: 0; display: inline-flex; align-items: center; justify-content: center; padding-bottom: 2px; }
+.tf-input:hover { border-color: color-mix(in srgb, var(--text) 40%, var(--border-strong)); }
+.tf-input:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ink) 14%, transparent); }
+.tf-input::placeholder { color: var(--muted); }
+.tf-x { position: absolute; right: 8px; width: 26px; height: 26px; border: 0; border-radius: 50%; cursor: pointer; font-size: 18px; line-height: 1;
+  color: var(--muted); background: var(--surface-2); display: inline-flex; align-items: center; justify-content: center; padding: 0 0 2px; }
+.tf-x:hover { background: var(--ink); color: var(--ink-text); }
+/* the cross clears the text; on an extra box that is still empty it removes the box instead */
+.tf-box:has(.tf-input:placeholder-shown) .tf-clear { display: none; }
+.tf-box:has(.tf-input:not(:placeholder-shown)) .tf-rm { display: none; }
+.tf-add { width: 42px; height: 42px; border-radius: 50%; cursor: pointer; font: 400 24px/1 var(--sans); color: var(--ink-text);
+  background: var(--ink); border: 0; display: inline-flex; align-items: center; justify-content: center; padding-bottom: 3px; box-shadow: 0 1px 2px rgba(0, 0, 0, .2); }
 .tf-add:hover { opacity: .85; }
-.tf-mode { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; font-size: 13px; color: var(--muted); }
-.tf-mode .btn { padding: 5px 13px; font-size: 13px; }
+.tf-mode { display: inline-flex; align-items: center; gap: 6px; margin-left: 4px; font-size: 13px; color: var(--muted); }
+.tf-mode .btn { padding: 6px 14px; font-size: 13px; }
 .count { margin: -4px 0 14px 4px; font-size: 13px; color: var(--muted); }
 .count:empty { display: none; }
 
@@ -811,10 +818,12 @@ pre { position: relative; }
 
   // the "filter by ref id" row: one box per filter, a + button to add another one
   function renderTf() {
+    const ico = '<svg class="tf-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
     let h = tf.map((v, i) =>
-      '<span class="tf-box"><input class="tf-input" data-i="' + i + '" value="' + esc(v) + '" spellcheck="false" placeholder="' +
-      (i ? 'Another Ref ID or text…' : 'Filter by Ref ID, MSISDN or any text…') + '">' +
-      (tf.length > 1 ? '<button class="tf-x" data-rm="' + i + '" title="Remove this filter" aria-label="Remove filter">&times;</button>' : '') + '</span>').join('');
+      '<span class="tf-box">' + ico + '<input class="tf-input" data-i="' + i + '" value="' + esc(v) + '" spellcheck="false" autocomplete="off" placeholder="' +
+      (i ? 'Another Ref ID or text…' : 'Filter by Ref ID, MSISDN or text…') + '">' +
+      '<button class="tf-x tf-clear" data-clear="' + i + '" title="Clear" aria-label="Clear this filter">&times;</button>' +
+      (i ? '<button class="tf-x tf-rm" data-rm="' + i + '" title="Remove this filter box" aria-label="Remove this filter box">&times;</button>' : '') + '</span>').join('');
     h += '<button class="tf-add" id="tfAdd" title="Add another filter" aria-label="Add another filter">+</button>';
     if (tf.length > 1) h += '<span class="tf-mode">Match <button class="btn' + (tfMode === 'any' ? ' on' : '') + '" data-mode="any" title="Show entries that contain any of the filters">any</button>' +
       '<button class="btn' + (tfMode === 'all' ? ' on' : '') + '" data-mode="all" title="Show only entries that contain all of the filters">all</button></span>';
@@ -892,8 +901,12 @@ pre { position: relative; }
     clearTimeout(tfTimer); tfTimer = setTimeout(refilter, 250);     // wait until typing stops
   });
   tfBox.addEventListener('click', (ev) => {
-    const add = ev.target.closest('#tfAdd'), rm = ev.target.closest('[data-rm]'), md = ev.target.closest('[data-mode]');
+    const add = ev.target.closest('#tfAdd'), clr = ev.target.closest('[data-clear]'), rm = ev.target.closest('[data-rm]'), md = ev.target.closest('[data-mode]');
     if (add) { tf.push(''); renderTf(); tfBox.querySelectorAll('.tf-input')[tf.length - 1].focus(); }
+    else if (clr) {
+      const inp = tfBox.querySelectorAll('.tf-input')[+clr.dataset.clear];
+      tf[+clr.dataset.clear] = ''; inp.value = ''; inp.focus(); clearTimeout(tfTimer); refilter();
+    }
     else if (rm) { tf.splice(+rm.dataset.rm, 1); if (!tf.length) tf = ['']; renderTf(); refilter(); }
     else if (md) { tfMode = md.dataset.mode; renderTf(); refilter(); }
   });
