@@ -178,6 +178,26 @@ summary:hover { color: var(--text); }
 .api-filters .btn { font-size: 13px; padding: 7px 14px; }
 .cnt { opacity: .6; margin-left: 4px; font-size: 12px; }
 
+/* ----- text filters (Ref ID) ----- */
+.tf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 14px; }
+.tf-box { position: relative; display: inline-flex; align-items: center; }
+.tf-input {
+  width: 360px; max-width: 100%; padding: 9px 36px 9px 16px; font: 13px var(--mono); color: var(--text);
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 999px;
+}
+.tf-input:focus { outline: none; border-color: var(--ink); }
+.tf-input::placeholder { color: var(--muted); font-family: var(--sans); }
+.tf-x { position: absolute; right: 6px; width: 24px; height: 24px; border: 0; border-radius: 50%; cursor: pointer; font-size: 17px; line-height: 1;
+  color: var(--muted); background: transparent; }
+.tf-x:hover { background: var(--surface-2); color: var(--text); }
+.tf-add { width: 36px; height: 36px; border-radius: 50%; cursor: pointer; font: 500 22px/1 var(--sans); color: var(--ink-text);
+  background: var(--ink); border: 0; display: inline-flex; align-items: center; justify-content: center; padding-bottom: 2px; }
+.tf-add:hover { opacity: .85; }
+.tf-mode { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; font-size: 13px; color: var(--muted); }
+.tf-mode .btn { padding: 5px 13px; font-size: 13px; }
+.count { margin: -4px 0 14px 4px; font-size: 13px; color: var(--muted); }
+.count:empty { display: none; }
+
   </style>
 </head>
 <body>
@@ -226,6 +246,8 @@ summary:hover { color: var(--text); }
           <button class="btn" data-filter="problems">Errors and warnings only</button>
         </div>
         <div class="filters api-filters" id="apiFilters" hidden></div>
+        <div class="tf-row" id="textFilter"></div>
+        <div class="count" id="count"></div>
         <div id="logList"></div>
         <div class="more"><button class="btn" id="moreBtn" hidden>Show more</button></div>
       </section>
@@ -664,6 +686,7 @@ summary:hover { color: var(--text); }
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const PAGE = 200;
   let data = null, filter = 'all', shown = PAGE, drawn = 0;
+  let tf = [''], tfMode = 'any';          // text filters (ref id etc.) and how they combine
 
   const clip = (s, n) => (s.length > n ? s.slice(0, n) + '\n… (' + (s.length - n) + ' more characters not shown)' : s);
 
@@ -758,12 +781,32 @@ summary:hover { color: var(--text); }
     return h + '</article>';
   }
 
-  // does an entry belong to the chosen button?  all | problems | api:<name>
+  // does an entry belong to the chosen button AND to the text filters?
   function match(e) {
-    if (filter === 'all') return true;
-    if (filter === 'problems') return e.isProblem;
-    return e.api === filter.slice(4);
+    if (filter === 'problems' && !e.isProblem) return false;
+    if (filter.slice(0, 4) === 'api:' && e.api !== filter.slice(4)) return false;
+    return textMatch(e);
   }
+  function textMatch(e) {
+    const terms = tf.map((s) => s.trim().toLowerCase()).filter(Boolean);
+    if (!terms.length) return true;
+    const hay = e._lc || (e._lc = e.raw.toLowerCase());
+    return tfMode === 'all' ? terms.every((x) => hay.indexOf(x) >= 0) : terms.some((x) => hay.indexOf(x) >= 0);
+  }
+
+  // the "filter by ref id" row: one box per filter, a + button to add another one
+  function renderTf() {
+    let h = tf.map((v, i) =>
+      '<span class="tf-box"><input class="tf-input" data-i="' + i + '" value="' + esc(v) + '" spellcheck="false" placeholder="' +
+      (i ? 'Another Ref ID or text…' : 'Filter by Ref ID, MSISDN or any text…') + '">' +
+      (tf.length > 1 ? '<button class="tf-x" data-rm="' + i + '" title="Remove this filter" aria-label="Remove filter">&times;</button>' : '') + '</span>').join('');
+    h += '<button class="tf-add" id="tfAdd" title="Add another filter" aria-label="Add another filter">+</button>';
+    if (tf.length > 1) h += '<span class="tf-mode">Match <button class="btn' + (tfMode === 'any' ? ' on' : '') + '" data-mode="any" title="Show entries that contain any of the filters">any</button>' +
+      '<button class="btn' + (tfMode === 'all' ? ' on' : '') + '" data-mode="all" title="Show only entries that contain all of the filters">all</button></span>';
+    $('#textFilter').innerHTML = h;
+  }
+  let tfTimer = null;
+  const refilter = () => { shown = PAGE; render(); };
 
   // one button per API found in the pasted logs (only when there is more than one)
   function buildApiButtons() {
@@ -784,6 +827,8 @@ summary:hover { color: var(--text); }
     if (!list.length) box.innerHTML = '<p>No entries to show.</p>';
     else if (target > drawn) box.insertAdjacentHTML('beforeend', list.slice(drawn, target).map(entryHtml).join(''));
     drawn = target;
+    const act = tf.some((s) => s.trim());
+    $('#count').textContent = (act || filter !== 'all') ? 'Showing ' + list.length + ' of ' + data.entries.length + ' entries' : '';
     $('#moreBtn').hidden = list.length <= drawn;
     $('#moreBtn').textContent = 'Show ' + Math.min(PAGE, list.length - drawn) + ' more (' + (list.length - drawn) + ' left)';
     document.querySelectorAll('[data-filter]').forEach((b) => b.classList.toggle('on', b.dataset.filter === filter));
@@ -803,6 +848,7 @@ summary:hover { color: var(--text); }
     $('#logInput').classList.add('compact');   // the text box stays visible, just smaller
     $('#resultView').hidden = false;
     buildApiButtons();
+    tf = ['']; tfMode = 'any'; renderTf();
     render();
     $('#resultView').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -817,6 +863,19 @@ summary:hover { color: var(--text); }
     const b = ev.target.closest('[data-filter]'); if (!b) return;
     filter = b.dataset.filter; shown = PAGE; render();
   });
+  const tfBox = $('#textFilter');
+  tfBox.addEventListener('input', (ev) => {
+    const i = ev.target.dataset.i; if (i === undefined) return;
+    tf[+i] = ev.target.value;
+    clearTimeout(tfTimer); tfTimer = setTimeout(refilter, 250);     // wait until typing stops
+  });
+  tfBox.addEventListener('click', (ev) => {
+    const add = ev.target.closest('#tfAdd'), rm = ev.target.closest('[data-rm]'), md = ev.target.closest('[data-mode]');
+    if (add) { tf.push(''); renderTf(); tfBox.querySelectorAll('.tf-input')[tf.length - 1].focus(); }
+    else if (rm) { tf.splice(+rm.dataset.rm, 1); if (!tf.length) tf = ['']; renderTf(); refilter(); }
+    else if (md) { tfMode = md.dataset.mode; renderTf(); refilter(); }
+  });
+  tfBox.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' && ev.target.dataset.i !== undefined) { clearTimeout(tfTimer); refilter(); } });
   $('#moreBtn').addEventListener('click', () => { shown += PAGE; render(true); });
   document.querySelectorAll('[data-theme-set]').forEach((btn) => btn.addEventListener('click', () => {
     const next = btn.dataset.themeSet;
