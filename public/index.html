@@ -342,6 +342,8 @@ pre { position: relative; }
   const START_A = new RegExp('^\\[(\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?)\\]\\s+(' + LV + ')\\b\\s*-?\\s*(.*)$');
   // 2026-12-18 10:25:49,036 INFO message   (no brackets)
   const START_B = new RegExp('^(\\d{4}-\\d{2}-\\d{2}[ T]\\d{2}:\\d{2}:\\d{2}(?:[.,]\\d+)?)\\s+\\[?(' + LV + ')\\]?\\s*[-:]?\\s*(.*)$');
+  // one JSON object per line:  { "TID": "-1234", "Date": "2026-12-21 10:27:05,970", "Level": " INFO", "Component": "...LogMediator", "Message": " KEY = value" }
+  const JSONL = /^\s*\{\s*(?:"TID"\s*:\s*"([^"]*)"\s*,\s*)?"Date"\s*:\s*"(\d{4}-\d{2}-\d{2}[ T][^"]+)"\s*,\s*"Level"\s*:\s*"\s*(\w+)\s*"\s*,\s*"Component"\s*:\s*"([^"]*)"\s*,\s*"Message"\s*:\s*"([\s\S]*)"\s*\}\s*$/;
   const FRAME = /^\s*(at\s+\S|\.\.\.\s*\d+\s+(more|common))/;
   const CAUSED = /^\s*Caused by:\s*(.*)$/;
 
@@ -456,7 +458,7 @@ pre { position: relative; }
 
   // "KEY = value, KEY2 = {json}, KEY3 = text"  (or "Key: value" style with a fixed key list)
   const KEY = '[A-Za-z_][\\w\\-.]*(?: [A-Za-z_][\\w\\-.]*){0,3}';
-  const COLON_KEYS = '(?:To|WSAction|SOAPAction|MessageID|correlation_id|Direction|Payload)';
+  const COLON_KEYS = '(?:To|WSAction|SOAPAction|MessageID|correlation_id|Direction|Payload|Envelope)';
   function parseKV(s, keyPat, sepPat) {
     const find = new RegExp('(?:^|, )(' + keyPat + ')' + sepPat);
     const first = find.exec(s);
@@ -502,6 +504,7 @@ pre { position: relative; }
     const e = { id, ts: r.ts, level: r.level, message: r.message, body: r.body };
     while (e.body.length && !e.body[e.body.length - 1].trim()) e.body.pop();
     e.raw = [r.head].concat(e.body).join('\n');
+    e.orig = r.orig || '';                                // the line exactly as pasted, when it was rewritten above
     const sp = splitTs(r.ts);
     e.date = sp[0]; e.time = sp[1]; e.epoch = toEpoch(r.ts);
 
@@ -610,21 +613,26 @@ pre { position: relative; }
     const isEvent = !!(e.fields.iface || e.fields.logType || e.http);
     if (r.ts && !isEvent && !e.frames.length) {
       let kv = null;
-      if (/^To: /.test(e.text)) kv = parseKV(e.fullText, COLON_KEYS, ':(?: |$)');
+      if (/^To: /.test(e.text)) kv = parseKV(e.fullText.replace(/([^,\s]) (correlation_id\s*:)/i, '$1, $2'), COLON_KEYS, '\\s?:(?: |$)');
       else kv = parseKV(e.fullText, KEY, ' =(?: |$)');
       if (kv && kv.pairs.length && kv.lead.length <= 300) {
         e.kv = kv;
         kv.pairs.forEach(p => { if (p[0]) e.kvMap[p[0].toLowerCase()] = p[1]; });
       }
     }
+    if (e.kv) e.payloadKey = '';                       // key = value lines are shown by their own layout
     if (e.kv) {
       const M = e.kvMap, v = (k) => (typeof M[k] === 'string' ? M[k].trim() : (M[k] !== undefined ? M[k] : ''));
       if (!e.corr) e.corr = str(v('correlation_id') || v('correlationid'));
       if (!e.api && v('api_name')) e.api = str(v('api_name'));
-      const iface = str(v('interface')), dir = str(v('direction')).toLowerCase();
+      const iface = str(v('interface')), dir = str(v('direction')).toLowerCase().split(',')[0].trim();
       const keys = Object.keys(M).join(' ');
-      if (/incom+ing|request/i.test(iface) || dir === 'request' || /request_(payload|body)|log_request|\bgw_request\b|\brequest_to_\w+/i.test(keys)) e.kind = 'request';
-      if (/outgoing|response/i.test(iface) || dir === 'response' || /response_(payload|body)|log_response|\bgw_response\b|\bresponse_from_\w+/i.test(keys)) e.kind = 'response';
+      if (/incom+ing|request/i.test(iface) || dir === 'request') e.kind = 'request';
+      if (/outgoing|response/i.test(iface) || dir === 'response') e.kind = 'response';
+      if (!dir) {                                     // no explicit direction: decide from the names of the values
+        if (/\b(input_?request|cps_request|xml_payload|request_(payload|body)|log_request|gw_request|request_to_\w+)\b/i.test(keys)) e.kind = 'request';
+        if (/\b(output_?request|cps_response|resultpayload|result|full_response_from_ep|\w*response_payload|response_(payload|body)|log_response|gw_response|response_from_\w+)\b/i.test(keys)) e.kind = 'response';
+      }
       const sc = parseInt(str(v('status_code')), 10);
       if (!isNaN(sc) && sc >= 400) e.failed = true;
       const ec = str(v('error_code')).trim();
@@ -637,7 +645,13 @@ pre { position: relative; }
       else if ('endpointvalue' in M || 'endpoint_value' in M) e.kvTitle = 'Backend endpoint';
       else if (iface) e.kvTitle = (e.kind ? e.kind[0].toUpperCase() + e.kind.slice(1) + ': ' : '') + iface;
       else if (kv_lead(e)) e.kvTitle = kv_lead(e);
-      else e.kvTitle = e.kv.pairs[0][0].replace(/_/g, ' ');
+      else if (/^To: /.test(e.text) && M.to) e.kvTitle = (dir ? dir[0].toUpperCase() + dir.slice(1) + ' ' : '') + 'to ' + str(M.to).trim().split(/\s/)[0];
+      else {
+        const k0 = e.kv.pairs[0][0], v0 = e.kv.pairs[0][1];
+        const short = typeof v0 === 'string' && v0.length <= 40 && v0.indexOf('\n') < 0 ? v0.replace(/\*{3,}/g, '***') : '';
+        if (/^(after|before)$/i.test(k0) && short) e.kvTitle = k0[0].toUpperCase() + k0.slice(1).toLowerCase() + ' ' + short;
+        else e.kvTitle = k0.replace(/_/g, ' ') + (short ? ': ' + short : '');
+      }
       if (e.kvTitle.length > 140) e.kvTitle = e.kvTitle.slice(0, 140) + '…';
     }
     function kv_lead(x) { return x.kv && x.kv.lead ? x.kv.lead.replace(/\s+/g, ' ').slice(0, 140) : ''; }
@@ -740,6 +754,13 @@ pre { position: relative; }
     const raw = [];
     let cur = null;
     for (const line of lines) {
+      const jl = JSONL.exec(line);
+      if (jl) {
+        const comp = jl[4].split('.').pop() || 'Log', msg = jl[5].replace(/^\s+/, '');
+        cur = { ts: jl[2], level: normLevel(jl[3]), head: '[' + jl[2] + ']  ' + normLevel(jl[3]) + ' - ' + comp + ' ' + msg, message: comp + ' ' + msg, body: [], orig: line.trim() };
+        raw.push(cur);
+        continue;
+      }
       const m = START_A.exec(line) || START_B.exec(line);
       if (m) {
         cur = { ts: m[1], level: normLevel(m[2]), head: line, message: m[3] || '', body: [] };
@@ -774,6 +795,10 @@ pre { position: relative; }
       }
     }
     const entries = list.map((r, i) => enrich(r, i));
+    if (!entries.some(x => x.api)) {
+      const st = entries.find(x => x.kv && x.kv.pairs.length && /^started$/i.test(str(x.kv.pairs[0][1]).trim()));
+      if (st) entries.forEach(x => { x.api = st.kv.pairs[0][0]; });
+    }
     return { entries, issues: buildIssues(entries), stats: buildStats(entries) };
   }
 
@@ -877,7 +902,7 @@ pre { position: relative; }
       (e.levelNote ? '<span class="note">(' + esc(e.levelNote) + ')</span>' : '') + '</div>';
 
     // ---- 1) the original log line, exactly as pasted
-    const orig = (isEvent || e.kv || e.payloadKey) ? clip(e.raw, 20000) : clip(e.raw.split('\n')[0], 3000);
+    const orig = e.orig ? clip(e.orig, 20000) : (isEvent || e.kv || e.payloadKey) ? clip(e.raw, 20000) : clip(e.raw.split('\n')[0], 3000);
     h += '<div class="label">Original log line</div><pre class="orig">' + hl(orig) + '</pre>';
 
     // ---- 2) the arranged details below it
@@ -909,7 +934,7 @@ pre { position: relative; }
       h += '</div>';
 
     } else if (e.kv) {
-      const dir = String(e.kvMap.direction || '').toLowerCase();
+      const dir = String(e.kvMap.direction || '').toLowerCase().split(',')[0].trim();
       const rows = [], blocks = [];
       if (e.kv.lead) rows.push(['Message', e.kv.lead]);
       e.kv.pairs.forEach((p) => {
@@ -922,8 +947,8 @@ pre { position: relative; }
           const kind = /error/i.test(key) ? 'error' : /request/i.test(key) ? 'request' : /response/i.test(key) ? 'response' : 'plain';
           Object.keys(sp.rest).forEach((k2) => blocks.push(block(key + ' · ' + k2, kind, sp.rest[k2])));
         } else if (typeof val === 'object' || String(val).length > 200 || String(val).indexOf('\n') >= 0 || !key) {
-          const kind = /error/i.test(key) ? 'error' : /request/i.test(key) || (/^payload$/i.test(key) && dir === 'request') ? 'request' :
-            /response/i.test(key) || (/^payload$/i.test(key) && dir === 'response') ? 'response' : 'plain';
+          const kind = /error/i.test(key) ? 'error' : /request/i.test(key) || (/^(payload|envelope)$/i.test(key) && dir === 'request') ? 'request' :
+            /response/i.test(key) || (/^(payload|envelope)$/i.test(key) && dir === 'response') ? 'response' : 'plain';
           blocks.push(block(key || 'Other text', kind, typeof val === 'string' ? val.trim() : val));
         } else rows.push([key, String(val), bad]);
       });
@@ -991,7 +1016,7 @@ pre { position: relative; }
     const counts = new Map();
     data.entries.forEach((e) => { if (e.api) counts.set(e.api, (counts.get(e.api) || 0) + 1); });
     const box = $('#apiFilters');
-    singleApi = counts.size === 1 ? Array.from(counts.keys())[0] : '';
+    singleApi = counts.size === 1 ? Array.from(counts.keys())[0] : (counts.size === 0 ? 'the pasted logs' : '');
     box.hidden = counts.size < 2;
     box.innerHTML = counts.size < 2 ? '' : Array.from(counts).sort((x, y) => y[1] - x[1]).map((p) =>
       '<button class="btn" data-filter="api:' + esc(p[0]) + '">' + esc(p[0]) + ' <span class="cnt">' + p[1] + '</span></button>').join('');
@@ -1006,8 +1031,8 @@ pre { position: relative; }
     let title;
     if (e.http) title = 'HTTP ' + e.http.status + ' response';
     else if (f.iface || f.logType) title = (f.iface || f.logType).replace(/_/g, ' ');
-    else if (e.payloadKey) title = e.payloadKey.replace(/_/g, ' ');
     else if (e.kv) title = e.kvTitle;
+    else if (e.payloadKey) title = e.payloadKey.replace(/_/g, ' ');
     else if (e.frames.length) title = 'Exception: ' + (e.component || 'see stack trace');
     else title = (e.ts ? e.text : e.raw.split('\n')[0]).replace(/\s+/g, ' ');
     title = String(title).replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '…').replace(/\d{5,}/g, '…');
@@ -1049,8 +1074,9 @@ pre { position: relative; }
     const list = data.entries.filter((e) => (!api || e.api === api || singleApi) && textMatch(e));
     // one sequence of steps per transaction (Correlation ID); logs without one form a single sequence
     const seqs = new Map(), nodes = new Map();
+    const useIds = list.filter((e) => e.corr || e.fields.tran).length >= list.length * 0.6;     // otherwise treat the logs as one transaction
     list.forEach((e) => {
-      const id = e.corr || e.fields.tran || '';
+      const id = useIds ? (e.corr || e.fields.tran || '') : '';
       const s = stepOf(e);
       let q = seqs.get(id); if (!q) { q = []; seqs.set(id, q); }
       if (!q.length || q[q.length - 1] !== s.key) q.push(s.key);
