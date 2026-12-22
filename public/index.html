@@ -366,6 +366,8 @@ pre { position: relative; }
     [/NullPointerException/i, 'A null value was used in code. The first "at" frame in the stack trace shows where.'],
     [/OutOfMemoryError/i, 'The JVM ran out of memory. Check heap size and memory leaks.'],
     [/SSLHandshake|PKIX|certificate/i, 'TLS / certificate problem. Check that the certificate is trusted in the truststore and has not expired.'],
+    [/not available|Service Unavailable|\b50[34]\b|Gateway Time/i,
+      'The target end-point did not answer (service not available / HTTP 503 or 504). Check that the service is up, reachable from the gateway, and its timeout settings.'],
     [/401|Unauthorized/i, 'Authentication failed (HTTP 401). Check the credentials or token.'],
     [/403|Forbidden/i, 'Access denied (HTTP 403). Check the scopes, roles or subscription of the caller.'],
     [/404|Not Found/i, 'Resource not found (HTTP 404). Check the URL / resource path and API version.'],
@@ -499,6 +501,36 @@ pre { position: relative; }
   }
 
   function str(v) { return v === undefined || v === null ? '' : String(v); }
+
+  // Looks into one JSON log record: which API, which block it is about, and a short title.
+  //   Message = "{api:NAME} text"                               -> plain text
+  //   Message = { "api": NAME, "API_INCOMING_REQUEST": {...} }   -> a named block (request / response / kafka log ...)
+  function recInfo(rec) {
+    const m = rec.Message, info = { api: '', key: '', data: null, scalars: {}, title: '', kind: '' };
+    if (typeof m === 'string') {
+      const a = /\{api:([^:}]+)(?::[^}]*)?\}/.exec(m);
+      info.api = a ? a[1] : '';
+      info.title = m.replace(/\{api:[^}]*\}\s*/, '').replace(/\s+/g, ' ').trim();
+      return info;
+    }
+    if (!m || typeof m !== 'object') { info.title = String(m); return info; }
+    info.api = str(m.api || m.API || m.API_NAME);
+    const keys = Object.keys(m).filter(k => k !== 'api' && k !== 'API' && k !== 'API_NAME');
+    keys.forEach(k => { if (m[k] === null || typeof m[k] !== 'object') info.scalars[k] = m[k]; });
+    const bk = keys.find(k => m[k] && typeof m[k] === 'object' && !Array.isArray(m[k]));
+    if (bk) {
+      info.key = bk; info.data = m[bk];
+      const d = info.data, et = str(d.EVENT_TYPE);
+      if (bk === 'KAFKA_LOGGING') info.title = 'Kafka: ' + [d.SERVICE_NAME, et].filter(Boolean).join(' ');
+      else info.title = bk.replace(/_/g, ' ');
+      info.kind = /RESPONSE/i.test(et) ? 'response' : /REQUEST/i.test(et) ? 'request' : /response/i.test(bk) ? 'response' : /request/i.test(bk) ? 'request' : '';
+    } else {
+      const ks = Object.keys(info.scalars);
+      info.title = ks.length > 6 ? 'Settings / variables (' + ks.length + ' values)' :
+        ks.map(k => k + (info.scalars[k] !== '' ? ': ' + info.scalars[k] : '')).join(' · ');
+    }
+    return info;
+  }
 
   function enrich(r, id) {
     const e = { id, ts: r.ts, level: r.level, message: r.message, body: r.body };
@@ -685,6 +717,24 @@ pre { position: relative; }
       const hay = e.rootCause + ' ' + e.message + ' ' + e.desc + ' ' + e.errorText;
       for (const h of HINTS) if (h[0].test(hay)) { e.hint = h[1]; break; }
     }
+    if (r.rec) {                                         // a JSON record: use its own fields
+      const info = r.info, d = info.data || {};
+      e.orig = r.orig; e.raw = r.orig;                   // the record exactly as pasted (also what the filter searches)
+      e.rec = r.rec; e.recInfo = info; e.recTitle = info.title; e.json = info.data || r.rec.Message;
+      e.kv = null; e.kvMap = {}; e.kvTitle = ''; e.payloadKey = '';
+      if (info.api) e.api = info.api;
+      e.kind = info.kind;
+      e.fields.corr = str(d.ENDTOEND_CORRELATION_ID); e.fields.tran = str(d.REFERENCE_ID);
+      e.corr = e.fields.corr; e.txId = str(d.REFERENCE_ID) || e.corr;
+      const rt = str(d.RESPONSE_TYPE), sc = parseInt(str(d.STATUS_CODE), 10);
+      e.fields.status = rt; e.code = str(d.RESPONSE_CODE).replace(/\u0001/g, ''); e.desc = str(d.RESPONSE_DESCRIPTION);
+      e.timeMs = d.RESPONSE_TIME !== undefined ? parseFloat(d.RESPONSE_TIME) : NaN;
+      e.failed = /fail|error/i.test(rt) || (!isNaN(sc) && sc >= 400);
+      e.summary = info.title;
+      e.isProblem = e.level === 'ERROR' || e.level === 'FATAL' || e.level === 'WARN' || e.failed;
+      e.hint = '';
+      if (e.isProblem) { const hay = e.desc + ' ' + e.message; for (const h of HINTS) if (h[0].test(hay)) { e.hint = h[1]; break; } }
+    }
     return e;
   }
 
@@ -753,7 +803,39 @@ pre { position: relative; }
     const lines = String(text).replace(/\r/g, '').split('\n');
     const raw = [];
     let cur = null;
-    for (const line of lines) {
+    // {"Date":..,"Level":..,"Component":..,"Message":..} - on one line or spread over many lines
+    function tryRecord(li) {
+      let txt = lines[li];
+      const open = txt.split('{').length - 1, close = txt.split('}').length - 1;
+      const maxK = (/^\s*\{\s*$/.test(txt) || open > close) ? 800 : 0;
+      for (let k = 0; k <= maxK && li + k < lines.length; k++) {
+        if (k) txt += '\n' + lines[li + k];
+        const t = txt.trim(), b = balancedAt(t, 0);
+        if (b && b.end === t.length) {
+          const o = b.value;
+          return (o && typeof o === 'object' && !Array.isArray(o) && typeof o.Date === 'string' && /^\d{4}-\d{2}-\d{2}/.test(o.Date) && 'Message' in o) ? { rec: o, text: t, end: li + k } : null;
+        }
+      }
+      return null;
+    }
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
+      const tr = /^\s*\{/.test(line) ? tryRecord(li) : null;
+      if (tr) {
+        const comp = String(tr.rec.Component || 'Log').split('.').pop();
+        const lv = normLevel(String(tr.rec.Level || 'INFO').trim() || 'INFO');
+        if (typeof tr.rec.Message === 'string') {            // "Message" is plain text: treat it like an ordinary log line
+          const msg = comp + ' ' + tr.rec.Message.replace(/^\s+/, '');
+          cur = { ts: tr.rec.Date, level: lv, head: '[' + tr.rec.Date + ']  ' + lv + ' - ' + msg, message: msg, body: [], orig: tr.text };
+        } else {                                             // "Message" is an object: arranged as a record
+          const info = recInfo(tr.rec);
+          const msg = comp + (info.api ? ' {api:' + info.api + '} ' : ' ') + info.title;
+          cur = { ts: tr.rec.Date, level: lv, head: '[' + tr.rec.Date + ']  ' + lv + ' - ' + msg, message: msg, body: [], orig: tr.text, rec: tr.rec, info };
+        }
+        raw.push(cur);
+        li = tr.end;
+        continue;
+      }
       const jl = JSONL.exec(line);
       if (jl) {
         const comp = jl[4].split('.').pop() || 'Log', msg = jl[5].replace(/^\s+/, '');
@@ -795,6 +877,7 @@ pre { position: relative; }
       }
     }
     const entries = list.map((r, i) => enrich(r, i));
+    entries.forEach(x => { if (x.txId === undefined) x.txId = x.corr || x.fields.tran || ''; });
     if (!entries.some(x => x.api)) {
       const st = entries.find(x => x.kv && x.kv.pairs.length && /^started$/i.test(str(x.kv.pairs[0][1]).trim()));
       if (st) entries.forEach(x => { x.api = st.kv.pairs[0][0]; });
@@ -887,6 +970,32 @@ pre { position: relative; }
   const hasXmlIn = (v, d) => isXml(v) || (!!v && typeof v === 'object' && (d || 0) < 5 && Object.keys(v).some((k) => hasXmlIn(v[k], (d || 0) + 1)));
   const alertBox = (t) => '<div class="alert">' + esc(t) + '</div>';
 
+  // ---- JSON log records ({"Date","Level","Component","Message":{ "api":..., "SOME_BLOCK": {...} }}) have their own layout
+  const REC_LABELS = { ENDTOEND_CORRELATION_ID: 'Correlation ID', REFERENCE_ID: 'Reference ID', USE_CASE: 'Use case', SERVICE_TYPE: 'Service type', EVENT_TYPE: 'Event type',
+    SUB_CATEGORY: 'Sub category', BANK_NAME: 'Bank', RESOURCE_URI: 'Resource URI', '3PP_URL': '3PP URL', RESPONSE_TYPE: 'Response type', RESPONSE_CODE: 'Response code',
+    STATUS_CODE: 'HTTP status', RESPONSE_DESCRIPTION: 'Response description', RESPONSE_TIME: 'Response time (ms)', DATE_TIME: 'Event time',
+    SERVICE_NAME: 'Service', EVENT_NAME: 'Event', SOURCE_SYSTEM: 'Source system', CURRETN_TIME: 'Time' };
+  function recHtml(e) {
+    const d = e.recInfo.data || {}, sc = e.recInfo.scalars, k = e.kind, rows = [], blocks = [];
+    const bad = e.failed;
+    const keys = Object.keys(d);
+    if (d.SOURCE !== undefined || d.DESTINATION !== undefined) rows.push(['From → to', [d.SOURCE, d.DESTINATION].filter((x) => x !== undefined).join(' → ')]);
+    keys.forEach((key) => {
+      const v = d[key];
+      if (key === 'SOURCE' || key === 'DESTINATION') return;
+      if (v !== null && typeof v === 'object') {
+        const kind = key === 'PAY_LOAD' ? (k === 'request' ? 'request' : k === 'response' ? (e.failed ? 'error' : 'response') : 'plain') : 'plain';
+        const label = key === 'PAY_LOAD' ? (k === 'request' ? 'Request data' : k === 'response' ? 'Response data' : 'Data') : key === 'HEADER' ? 'Headers' : key;
+        blocks.push(block(label, kind, v));
+      } else {
+        const isBad = bad && (key === 'RESPONSE_TYPE' || key === 'RESPONSE_CODE' || key === 'RESPONSE_DESCRIPTION' || (key === 'STATUS_CODE' && parseInt(v, 10) >= 400));
+        rows.push([REC_LABELS[key] || key, String(v), isBad]);
+      }
+    });
+    Object.keys(sc).forEach((key) => { if (sc[key] !== '' && sc[key] !== null) rows.push([key, String(sc[key])]); });     // e.g. AfterKafkaPublish, variables
+    return '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + hl(e.recTitle) + '</div>' + table(rows) + blocks.join('') + '</div>';
+  }
+
   function entryHtml(e) {
     const f = e.fields, k = e.kind;
     const isErr = e.level === 'ERROR' || e.level === 'FATAL' || e.failed;
@@ -906,7 +1015,10 @@ pre { position: relative; }
     h += '<div class="label">Original log line</div><pre class="orig">' + hl(orig) + '</pre>';
 
     // ---- 2) the arranged details below it
-    if (isEvent) {
+    if (e.rec && e.recInfo && (e.recInfo.data || Object.keys(e.recInfo.scalars).length)) {
+      h += recHtml(e);
+
+    } else if (isEvent) {
       let title;
       if (k === 'error') title = 'Error: ' + (f.iface || f.logType);
       else if (e.http) title = 'Response: HTTP ' + e.http.status;
@@ -1031,6 +1143,7 @@ pre { position: relative; }
     let title;
     if (e.http) title = 'HTTP ' + e.http.status + ' response';
     else if (f.iface || f.logType) title = (f.iface || f.logType).replace(/_/g, ' ');
+    else if (e.rec && e.recTitle) title = e.recTitle;
     else if (e.kv) title = e.kvTitle;
     else if (e.payloadKey) title = e.payloadKey.replace(/_/g, ' ');
     else if (e.frames.length) title = 'Exception: ' + (e.component || 'see stack trace');
@@ -1073,14 +1186,24 @@ pre { position: relative; }
     const api = flowApi();
     const list = data.entries.filter((e) => (!api || e.api === api || singleApi) && textMatch(e));
     // one sequence of steps per transaction (Correlation ID); logs without one form a single sequence
-    const seqs = new Map(), nodes = new Map();
-    const useIds = list.filter((e) => e.corr || e.fields.tran).length >= list.length * 0.6;     // otherwise treat the logs as one transaction
-    list.forEach((e) => {
-      const id = useIds ? (e.corr || e.fields.tran || '') : '';
+    const seqs = new Map(), nodes = new Map(), seqState = new Map();
+    const own = (e) => e.txId || e.corr || e.fields.tran || '';
+    const useIds = list.filter((e) => own(e)).length >= list.length * 0.3;     // otherwise treat the logs as one transaction
+    let lastId = '';
+    const ids = list.map((e) => { const id = useIds ? own(e) : ''; if (id) lastId = id; return id || lastId; });
+    const firstId = ids.find(Boolean) || '';
+    list.forEach((e, i) => {
+      const id = ids[i] || firstId;
       const s = stepOf(e);
       let q = seqs.get(id); if (!q) { q = []; seqs.set(id, q); }
-      if (!q.length || q[q.length - 1] !== s.key) q.push(s.key);
-      const n = nodes.get(s.key) || (nodes.set(s.key, { key: s.key, cls: s.cls, kind: s.kind, title: s.title, subs: new Map(), tx: new Set(), entries: [] }), nodes.get(s.key));
+      let st = seqState.get(id); if (!st) { st = { base: '', node: '', cnt: new Map() }; seqState.set(id, st); }
+      let nk = st.node;
+      if (st.base !== s.key) {                                         // a new step (a repeated line of the same step is added to it)
+        const occ = (st.cnt.get(s.key) || 0) + 1; st.cnt.set(s.key, occ);
+        nk = occ > 1 ? s.key + '#' + occ : s.key;
+        q.push(nk); st.base = s.key; st.node = nk;
+      }
+      const n = nodes.get(nk) || (nodes.set(nk, { key: nk, cls: s.cls, kind: s.kind, title: s.title, subs: new Map(), tx: new Set(), entries: [] }), nodes.get(nk));
       n.tx.add(id); n.entries.push(e); if (s.sub) n.subs.set(s.sub, (n.subs.get(s.sub) || 0) + 1);
     });
     const total = seqs.size;
