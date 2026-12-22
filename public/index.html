@@ -257,6 +257,8 @@ pre { position: relative; }
 .fb-meta { font: 11px var(--mono); color: var(--muted); margin: -2px 0 2px; word-break: break-all; }
 .flow-bodybox .label:first-of-type { margin-top: 6px; }
 
+pre.orig.full, pre.full { max-height: none; }
+
   </style>
 </head>
 <body>
@@ -993,7 +995,10 @@ pre { position: relative; }
       }
     });
     Object.keys(sc).forEach((key) => { if (sc[key] !== '' && sc[key] !== null) rows.push([key, String(sc[key])]); });     // e.g. AfterKafkaPublish, variables
-    return '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + hl(e.recTitle) + '</div>' + table(rows) + blocks.join('') + '</div>';
+    const top = [['Time', e.rec.Date], ['Level', String(e.rec.Level).trim()], ['Component', e.rec.Component]];
+    if (e.recInfo.api) top.push(['API', e.recInfo.api]);
+    const whole = block('Whole record (JSON)', 'plain', e.rec).replace('<pre class="', '<pre class="full ');
+    return '<div class="arranged"><div class="label">Arranged details</div><div class="title">' + hl(e.recTitle) + '</div>' + table(top.concat(rows)) + blocks.join('') + whole + '</div>';
   }
 
   function entryHtml(e) {
@@ -1012,7 +1017,7 @@ pre { position: relative; }
 
     // ---- 1) the original log line, exactly as pasted
     const orig = e.orig ? clip(e.orig, 20000) : (isEvent || e.kv || e.payloadKey) ? clip(e.raw, 20000) : clip(e.raw.split('\n')[0], 3000);
-    h += '<div class="label">Original log line</div><pre class="orig">' + hl(orig) + '</pre>';
+    h += '<div class="label">Original log line</div><pre class="orig' + (e.rec ? ' full' : '') + '">' + hl(orig) + '</pre>';
 
     // ---- 2) the arranged details below it
     if (e.rec && e.recInfo && (e.recInfo.data || Object.keys(e.recInfo.scalars).length)) {
@@ -1161,7 +1166,7 @@ pre { position: relative; }
     box.innerHTML = entryHtml(e);
     const meta = '<div class="fb-meta">' + esc(e.ts ? e.date + ' ' + e.time : 'No timestamp') + (e.corr ? ' &middot; ' + esc(e.corr) : '') +
       (e.fields.status ? ' &middot; ' + esc(e.fields.status) : '') + '</div>';
-    const pres = Array.from(box.querySelectorAll('pre[class^="data-"]'));
+    const pres = Array.from(box.querySelectorAll('pre[class^="data-"]:not(.full)'));
     if (pres.length) return meta + pres.map((p) => { const l = p.previousElementSibling; return (l && l.classList.contains('label') ? l.outerHTML : '') + p.outerHTML; }).join('');
     const t = box.querySelector('.arranged .title'), tb = box.querySelector('.arranged table');       // no data box in this entry: show its message
     return meta + (t ? '<div class="title">' + t.innerHTML + '</div>' : '') + (tb ? tb.outerHTML : '');
